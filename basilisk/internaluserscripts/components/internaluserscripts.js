@@ -189,18 +189,6 @@ InternalUserscriptsService.prototype = {
 
     try {
       Services.scriptloader.loadSubScript(
-        "chrome://internaluserscripts/content/bundled-scripts/imagedecode-polyfill.user.js",
-        contentWin,
-      );
-      if (contentWin.__internalUserscriptsImageDecodePolyfill) {
-        logPolyfill("HTMLImageElement.decode", "bundled");
-      }
-    } catch (e) {
-      // ignore
-    }
-
-    try {
-      Services.scriptloader.loadSubScript(
         "chrome://internaluserscripts/content/bundled-scripts/transformstream-polyfill.user.js",
         contentWin,
       );
