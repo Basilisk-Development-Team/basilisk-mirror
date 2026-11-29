@@ -13,7 +13,10 @@ application.
 `git submodule init && git submodule update`
 
 ## Documentation
-See the [Basilisk Wiki](https://repo.palemoon.org/Basilisk-Dev/Basilisk/wiki) for information regarding building Basilisk.
+Start with the [Basilisk codebase guide](docs/codebase.md) for a readable introduction
+to the application, its main source files, and how its features fit together.
+
+Also available is the [Basilisk Wiki](https://repo.palemoon.org/Basilisk-Dev/Basilisk/wiki) for information regarding building Basilisk.
 
 ## Resources
 
