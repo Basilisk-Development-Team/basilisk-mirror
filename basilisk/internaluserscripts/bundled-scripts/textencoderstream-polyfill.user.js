@@ -57,9 +57,27 @@
     }
 
     var encoder = new global.TextEncoder();
+    var pendingHighSurrogate = "";
     this._transform = new global.TransformStream({
       transform: function (chunk, controller) {
-        controller.enqueue(encoder.encode(String(chunk)));
+        var input = pendingHighSurrogate + String(chunk);
+        pendingHighSurrogate = "";
+        if (input.length > 0) {
+          var last = input.charCodeAt(input.length - 1);
+          if (last >= 0xD800 && last <= 0xDBFF) {
+            pendingHighSurrogate = input.charAt(input.length - 1);
+            input = input.slice(0, -1);
+          }
+        }
+        if (input.length > 0) {
+          controller.enqueue(encoder.encode(input));
+        }
+      },
+      flush: function (controller) {
+        if (pendingHighSurrogate) {
+          controller.enqueue(encoder.encode(pendingHighSurrogate));
+          pendingHighSurrogate = "";
+        }
       }
     });
     this._readable = this._transform.readable;

@@ -63,7 +63,13 @@
 
     var source = this;
     var reader = source.getReader();
-    var writer = writable.getWriter();
+    var writer;
+    try {
+      writer = writable.getWriter();
+    } catch (e) {
+      reader.releaseLock();
+      return PromiseCtor.reject(e);
+    }
     var preventClose = options && options.preventClose;
     var preventAbort = options && options.preventAbort;
     var preventCancel = options && options.preventCancel;
@@ -73,40 +79,27 @@
     var aborted = false;
     var abortReason = undefined;
 
-    function safeReleaseLock(stream, maybeReader, lockedProp) {
-      if (!maybeReader) {
-        return;
+    function safeReleaseLock(handle) {
+      if (!handle) {
+        return true;
       }
-      var isLocked = true;
-      if (typeof lockedProp === "function") {
-        try {
-          var lockedValue = lockedProp();
-          if (typeof lockedValue === "boolean") {
-            isLocked = lockedValue;
-          }
-        } catch (e) {
-          isLocked = true;
-        }
-      }
-      if (!isLocked) {
-        return;
-      }
-      var releaseFn = null;
       try {
-        releaseFn = maybeReader.releaseLock;
+        handle.releaseLock();
+        return true;
       } catch (e) {
-        releaseFn = null;
-      }
-      if (typeof releaseFn === "function") {
-        try { releaseFn.call(maybeReader); } catch (e) {}
+        // Older ReadableStream implementations cannot release a reader with
+        // a pending read. Retain it so cleanup can retry when the read settles.
+        return false;
       }
     }
 
     function releaseLocks() {
-      safeReleaseLock(source, reader, function () { return source.locked; });
-      safeReleaseLock(writable, writer, function () { return writable.locked; });
-      reader = null;
-      writer = null;
+      if (safeReleaseLock(reader)) {
+        reader = null;
+      }
+      if (safeReleaseLock(writer)) {
+        writer = null;
+      }
     }
 
     function cleanupAbort() {
@@ -122,10 +115,10 @@
       aborted = true;
       abortReason = reason;
       if (!preventCancel) {
-        try { reader.cancel(reason); } catch (e) {}
+        try { PromiseCtor.resolve(reader.cancel(reason)).catch(function () {}); } catch (e) {}
       }
       if (!preventAbort) {
-        try { writer.abort(reason); } catch (e) {}
+        try { PromiseCtor.resolve(writer.abort(reason)).catch(function () {}); } catch (e) {}
       }
       if (abortReject) {
         abortReject(reason);
@@ -178,11 +171,15 @@
     }
 
     var pipePromise = pump().catch(function (err) {
-      if (!preventCancel) {
-        try { reader.cancel(err); } catch (e) {}
-      }
-      if (!preventAbort) {
-        try { writer.abort(err); } catch (e) {}
+      // Abort has already propagated the reason. In particular, the pending
+      // read can reject after cleanup has released and cleared both handles.
+      if (!aborted) {
+        if (!preventCancel) {
+          try { PromiseCtor.resolve(reader.cancel(err)).catch(function () {}); } catch (e) {}
+        }
+        if (!preventAbort) {
+          try { PromiseCtor.resolve(writer.abort(err)).catch(function () {}); } catch (e) {}
+        }
       }
       throw err;
     });
@@ -191,21 +188,16 @@
       ? PromiseCtor.race([pipePromise, abortPromise])
       : pipePromise;
 
-    function settleAndRelease(err) {
-      return pipePromise.catch(function () {}).then(function () {
-        cleanupAbort();
-        releaseLocks();
-        if (err !== undefined) {
-          throw err;
-        }
-        return undefined;
-      });
-    }
-
     return finalPromise.then(function () {
-      return settleAndRelease();
+      cleanupAbort();
+      releaseLocks();
     }, function (err) {
-      return settleAndRelease(err);
+      cleanupAbort();
+      releaseLocks();
+      // Do not wait for an outstanding read before rejecting on abort. If the
+      // engine could not unlock it yet, retry once the pump has stopped.
+      pipePromise.then(releaseLocks, releaseLocks);
+      throw err;
     });
   }
 
