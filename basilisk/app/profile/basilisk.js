@@ -230,6 +230,12 @@ pref("browser.warnOnQuit", true);
 // browser.showQuitWarning specifically controls the quit warning dialog. We
 // might still show the window closing dialog with showQuitWarning == false.
 pref("browser.showQuitWarning", false);
+// Confirm explicit Quit requests even when the save-and-quit dialog does not apply.
+#ifdef XP_MACOSX
+pref("browser.confirmOnQuit", true);
+#else
+pref("browser.confirmOnQuit", false);
+#endif
 pref("browser.fullscreen.autohide", true);
 pref("browser.fullscreen.animate", true);
 pref("browser.overlink-delay", 80);
