@@ -68,15 +68,18 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 */
 
+#include "imgLoader.h"
 #include "mozilla/ModuleUtils.h"
 #include "mozilla/Preferences.h"
 #include "nsBaseChannel.h"
+#include "nsCExternalHandlerService.h"
 #include "nsEscape.h"
 #include "nsIAsyncInputStream.h"
 #include "nsIAsyncOutputStream.h"
 #include "nsICancelable.h"
 #include "nsIDocument.h"
 #include "nsIContentPolicy.h"
+#include "nsIMIMEService.h"
 #include "nsIPipe.h"
 #include "nsIProtocolProxyCallback.h"
 #include "nsIProtocolProxyService.h"
@@ -136,9 +139,51 @@ HasControl(const nsACString& aInput)
   return false;
 }
 
+// Type I carries no format on the wire. Use the browser's MIME mappings
+// and image support, and keep OverbiteFF's fallback for opaque selectors.
+void
+GenericImageType(const nsCString& aSelector, nsACString& aMimeType)
+{
+  int32_t dot = aSelector.RFindChar('.');
+  if (dot < 0 || dot < aSelector.RFindChar('/')) {
+    aMimeType.AssignLiteral("image/jpeg");
+    return;
+  }
+
+  const auto extension = Substring(aSelector, dot + 1);
+  if (extension.LowerCaseEqualsLiteral("icon")) {
+    aMimeType.AssignLiteral("image/x-icon");
+    return;
+  }
+  if (extension.LowerCaseEqualsLiteral("xbm")) {
+    aMimeType.AssignLiteral("image/x-xbitmap");
+    return;
+  }
+  if (extension.LowerCaseEqualsLiteral("tif") ||
+      extension.LowerCaseEqualsLiteral("tiff")) {
+    aMimeType.AssignLiteral("image/tiff");
+    return;
+  }
+
+  nsCOMPtr<nsIMIMEService> mimeService = do_GetService(NS_MIMESERVICE_CONTRACTID);
+  nsAutoCString imageType;
+  if (mimeService &&
+      NS_SUCCEEDED(mimeService->GetTypeFromExtension(extension, imageType))) {
+    ToLowerCase(imageType);
+    if (StringBeginsWith(imageType, NS_LITERAL_CSTRING("image/")) &&
+        imgLoader::SupportImageWithMimeType(imageType.get(),
+                                            AcceptedMimeTypes::IMAGES_AND_DOCUMENTS)) {
+      aMimeType.Assign(imageType);
+      return;
+    }
+  }
+
+  aMimeType.AssignLiteral("image/jpeg");
+}
+
 // OverbiteFF's item-type dispatch, with unknown types sent to Downloads.
 const char*
-ContentType(char aType, const nsACString& aSelector)
+ContentType(char aType)
 {
   switch (aType) {
     case '0':
@@ -152,37 +197,6 @@ ContentType(char aType, const nsACString& aSelector)
     case 'p': return "image/png";
     case 'x': return "application/xml";
     case 's': return "audio/basic";
-    case 'I': {
-      nsAutoCString path(aSelector);
-      ToLowerCase(path);
-      if (StringEndsWith(path, NS_LITERAL_CSTRING(".gif"))) {
-        return "image/gif";
-      }
-      if (StringEndsWith(path, NS_LITERAL_CSTRING(".xbm"))) {
-        return "image/x-xbitmap";
-      }
-      if (StringEndsWith(path, NS_LITERAL_CSTRING(".png"))) {
-        return "image/png";
-      }
-      if (StringEndsWith(path, NS_LITERAL_CSTRING(".svg"))) {
-        return "image/svg+xml";
-      }
-      if (StringEndsWith(path, NS_LITERAL_CSTRING(".bmp"))) {
-        return "image/bmp";
-      }
-      if (StringEndsWith(path, NS_LITERAL_CSTRING(".ico")) ||
-          StringEndsWith(path, NS_LITERAL_CSTRING(".icon"))) {
-        return "image/x-icon";
-      }
-      if (StringEndsWith(path, NS_LITERAL_CSTRING(".tif")) ||
-          StringEndsWith(path, NS_LITERAL_CSTRING(".tiff"))) {
-        return "image/tiff";
-      }
-      if (StringEndsWith(path, NS_LITERAL_CSTRING(".webp"))) {
-        return "image/webp";
-      }
-      return "image/jpeg";
-    }
     default: return "application/octet-stream";
   }
 }
@@ -326,8 +340,13 @@ GopherChannel::OpenContentStream(bool aAsync, nsIInputStream** aStream,
     return NS_NewChannelInternal(aChannel, targetURI, mLoadInfo);
   }
 
-  const char* mimeType = ContentType(type, selector);
-  SetContentType(nsDependentCString(mimeType));
+  nsAutoCString mimeType;
+  if (type == 'I') {
+    GenericImageType(selector, mimeType);
+  } else {
+    mimeType.Assign(ContentType(type));
+  }
+  SetContentType(mimeType);
   uint32_t loadFlags;
   GetLoadFlags(&loadFlags);
   SetLoadFlags(loadFlags & ~nsIChannel::LOAD_CALL_CONTENT_SNIFFERS);
@@ -342,7 +361,7 @@ GopherChannel::OpenContentStream(bool aAsync, nsIInputStream** aStream,
   } else if (type == '0') {
     nsresult rv = PushStreamConverter("application/x-gopher-text", "text/plain");
     NS_ENSURE_SUCCESS(rv, rv);
-  } else if (!strcmp(mimeType, "application/octet-stream")) {
+  } else if (mimeType.EqualsLiteral("application/octet-stream")) {
     SetContentDisposition(nsIChannel::DISPOSITION_ATTACHMENT);
     int32_t slash = selector.RFindChar('/');
     if (slash + 1 < static_cast<int32_t>(selector.Length())) {

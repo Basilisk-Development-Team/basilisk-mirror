@@ -19,6 +19,8 @@ in the native menu renderer. The stylesheet retains the OverbiteFF license
 notice. Certain icons and UI elements used in OverbiteFF originated with
 Netscape Navigator and the Mozilla Project, and appear under the terms of
 the Mozilla Public License.
+Updated generic image items to use Basilisk's MIME mappings and image
+decoders, retaining OverbiteFF's JPEG fallback and legacy aliases.
 
 Original OverbiteFF license notice
 
