@@ -51,6 +51,9 @@
               type="int"/>
 
   <!-- Network tab -->
+  <preference id="network.gopher.enabled"
+              name="network.gopher.enabled"
+              type="bool"/>
   <preference id="network.dns.prefetch"
               name="network.dns.disablePrefetch"
               type="bool"
@@ -209,6 +212,11 @@
                   accesskey="&connectionSettings.accesskey;"/>
         </hbox>
       </groupbox>
+
+      <checkbox id="enableGopher"
+                label="&enableGopher.label;"
+                accesskey="&enableGopher.accesskey;"
+                preference="network.gopher.enabled"/>
 
       <!-- DNS settings -->
       <groupbox id="DNSGroup">

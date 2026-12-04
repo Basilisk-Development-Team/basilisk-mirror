@@ -1,0 +1,178 @@
+/*
+
+This code is issued under a disjunctive tri-license giving you the choice of
+one of the three following sets of free software/open source licensing terms:
+
+    * Mozilla Public License, version 1.1
+    * GNU General Public License, version 2.0
+    * GNU Lesser General Public License, version 2.1
+
+For users under the Mozilla Public License:
+
+The contents of this file are subject to the Mozilla Public License
+Version 1.1 (the "License"); you may not use this file except in
+compliance with the License. You may obtain a copy of the License at
+http://www.mozilla.org/MPL/
+
+Software distributed under the License is distributed on an "AS IS"
+basis, WITHOUT WARRANTY OF ANY KIND, either express or implied. See the
+License for the specific language governing rights and limitations
+under the License.
+
+The Original Code is the OverbiteFF Gopher addon.
+
+The Initial Developer of the Original Code is Cameron Kaiser.
+Portions created by Cameron Kaiser are Copyright (C) 2008-2016
+Cameron Kaiser. All Rights Reserved. Copyright (C) 2008-2016 Contributors
+to the Overbite Project.
+
+For users under the GNU Public License:
+
+OverbiteFF Gopher/CSO Firefox addon
+Copyright (C) 2008-2016 Cameron Kaiser
+Copyright (C) 2008-2016 Contributors to the Overbite Project
+
+This program is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation; version 2.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+[ or http://www.gnu.org/licenses/gpl-2.0.html ]
+
+For users under the GNU Lesser General Public License:
+
+OverbiteFF Gopher/CSO Firefox addon
+Copyright (C) 2008-2016 Cameron Kaiser
+Copyright (C) 2008-2016 Contributors to the Overbite Project
+
+This library is free software; you can redistribute it and/or
+modify it under the terms of the GNU Lesser General Public
+License as published by the Free Software Foundation; version 2.1.
+
+This library is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+Lesser General Public License for more details.
+
+You should have received a copy of the GNU Lesser General Public
+License along with this library; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+[ or http://www.gnu.org/licenses/lgpl-2.1.html ]
+
+*/
+
+/* You can modify this to your heart's content. This version tries to
+   harmonize with your computer's theme. */
+
+body {
+  background-color: -moz-Dialog;
+  color: -moz-DialogText;
+}
+
+.gopher-page {
+  background-color: Window;
+  color: WindowText;
+  border-radius: 10px;
+}
+
+.gopher-header {
+  display: flex;
+  align-items: flex-end;
+}
+
+.gopher-url {
+  overflow-wrap: break-word;
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  font: message-box;
+  font-size: 1.5em;
+  font-weight: bold;
+}
+
+.gopher-root {
+  flex: none;
+  padding: 8px;
+  border: 1px solid ThreeDShadow;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+}
+
+.gopher-root img {
+  display: block;
+}
+
+.gopher-content {
+  padding: 5px;
+  border: 1px solid ThreeDShadow;
+  border-radius: 10px 0 10px 10px;
+}
+
+.gopher-menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-family: "Lucida Sans Typewriter", "Lucida Console", "Droid Sans Mono",
+               "Liberation Mono", Monaco, "Andale Mono", "Bitstream Vera Sans Mono",
+               monospace;
+  font-size: small;
+}
+
+.gopher-menu li,
+.gopher-menu a {
+  display: flex;
+  align-items: center;
+}
+
+.gopher-menu li {
+  min-height: 1.2em;
+}
+
+.gopher-menu a {
+  min-width: 0;
+}
+
+.gopher-menu img,
+.gopher-info::before {
+  flex: none;
+  width: 20px;
+  margin: 1px 3px 1px 1px;
+}
+
+.gopher-info::before {
+  content: "";
+}
+
+.gopher-label {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.gopher-info {
+  opacity: 0.9;
+}
+
+.gopher-search,
+.gopher-external,
+.gopher-telnet,
+.gopher-error {
+  font-weight: bold;
+}
+
+.gopher-query {
+  font: message-box;
+  padding: 10px;
+}
+
+.gopher-query h1 {
+  margin-top: 0;
+  font-size: 1.25em;
+}

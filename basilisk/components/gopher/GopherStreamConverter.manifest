@@ -1,0 +1,4 @@
+component {9fa5882f-f8fe-4fc0-bd46-17e5d44ccce1} GopherStreamConverter.js
+contract @mozilla.org/streamconv;1?from=application/x-gopher-menu&to=text/html {9fa5882f-f8fe-4fc0-bd46-17e5d44ccce1}
+contract @mozilla.org/streamconv;1?from=application/x-gopher-search&to=text/html {9fa5882f-f8fe-4fc0-bd46-17e5d44ccce1}
+contract @mozilla.org/streamconv;1?from=application/x-gopher-text&to=text/plain {9fa5882f-f8fe-4fc0-bd46-17e5d44ccce1}
