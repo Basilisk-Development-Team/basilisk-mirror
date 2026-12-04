@@ -3,6 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 browser.jar:
 %  content browser %content/browser/ contentaccessible=yes
+%  overlay about:addons chrome://browser/content/overbiteCompatibility.xul
 #ifdef XP_MACOSX
 %  overlay chrome://mozapps/content/downloads/downloads.xul chrome://browser/content/downloadManagerOverlay.xul
 %  overlay chrome://mozapps/content/update/updates.xul chrome://browser/content/softwareUpdateOverlay.xul
@@ -15,6 +16,8 @@ browser.jar:
 *       content/browser/aboutDialog.xul               (content/aboutDialog.xul)
 *       content/browser/aboutDialog.js                (content/aboutDialog.js)
         content/browser/aboutDialog.css               (content/aboutDialog.css)
+        content/browser/overbiteCompatibility.js       (content/overbiteCompatibility.js)
+        content/browser/overbiteCompatibility.xul      (content/overbiteCompatibility.xul)
         content/browser/gopher/gopher.css              (content/gopher/gopher.css)
         content/browser/gopher/icn.png                 (content/gopher/icn.png)
         content/browser/gopher/icn0.png                (content/gopher/icn0.png)
