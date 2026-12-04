@@ -77,9 +77,17 @@ Cu.import("resource://gre/modules/XPCOMUtils.jsm");
 const MENU = "application/x-gopher-menu";
 const SEARCH = "application/x-gopher-search";
 const TEXT = "application/x-gopher-text";
+const CAPS = "application/x-gopher-caps";
 const MAX_MENU_LINE = 65536;
+const MAX_CAPS_ENTRIES = 128;
+const capsDelimiters = new Map();
 
 const THEME = "chrome://browser/content/gopher/";
+const strings = Services.strings.createBundle("chrome://browser/locale/gopher.properties");
+const menuPolicy = "default-src 'none'; base-uri 'none'; " +
+                   "script-src " + THEME + "previews.js; " +
+                   "img-src gopher:; frame-src gopher:; form-action gopher:";
+
 const MENU_ICONS = {
   "0": ["icn0.png", "Text document"],
   "1": ["icn1.png", "Gopher menu"],
@@ -151,6 +159,58 @@ function menuLink(type, selector, host, port) {
   }
 }
 
+function searchForm(action, requireTerms = false) {
+  return '<form method="get" action="' + escapeHTML(action) + '">' +
+         '<label>' + escapeHTML(strings.GetStringFromName("searchTerms")) +
+         ' <input name="q" type="search"' + (requireTerms ? " required" : "") +
+         '></label> ' +
+         '<button type="submit">' + escapeHTML(strings.GetStringFromName("searchButton")) +
+         '</button></form>';
+}
+
+// CAPS delimiters and selectors are wire bytes, not JavaScript Unicode strings.
+function selectorBytes(path) {
+  return path.slice(1).replace(/%([0-9a-f]{2})/gi, (match, hex) =>
+    String.fromCharCode(parseInt(hex, 16))).slice(1);
+}
+
+function parseCaps(bytes) {
+  let [header, ...lines] = bytes.split(/\r?\n/);
+  if (header !== "CAPS") {
+    return new Map();
+  }
+
+  let caps = new Map();
+  for (let line of lines) {
+    if (line === ".") {
+      break;
+    }
+    let field = /^([A-Za-z][A-Za-z0-9]*)=(.*)$/.exec(line);
+    if (field) {
+      caps.set(field[1], field[2]);
+    }
+  }
+  return caps;
+}
+
+function capsKey(channel, hostPort) {
+  const attrs = channel.loadInfo && channel.loadInfo.originAttributes;
+  // Keep capability lookups partitioned. Private windows do not cache them.
+  return attrs && !attrs.privateBrowsingId ?
+         hostPort + " " + JSON.stringify(attrs) : null;
+}
+
+function parentSelector(selector, delimiter) {
+  if (!delimiter) {
+    return "";
+  }
+  let end = selector.lastIndexOf(delimiter);
+  if (end === selector.length - delimiter.length) {
+    end = selector.slice(0, end).lastIndexOf(delimiter);
+  }
+  return end < 0 ? "" : selector.slice(0, end);
+}
+
 function GopherStreamConverter() {}
 
 GopherStreamConverter.prototype = {
@@ -197,36 +257,97 @@ GopherStreamConverter.prototype = {
     this.listener.onStartRequest(request, context);
   },
 
-  startHTML(request, context) {
+  startHTML(request, context, redirect = "") {
     if (this.offset) {
       return;
     }
     let channel = request.QueryInterface(Ci.nsIChannel);
     let uri = channel.URI;
-    let title = this.fromType === SEARCH ? "Gopher search" : "Gopher menu";
+    let title = this.fromType === SEARCH ? "Gopher search" :
+                this.fromType === CAPS ? "Gopher capabilities" : "Gopher menu";
     let address = uri.asciiSpec.replace(/(?:\?|%09).*$/i, "?…");
-    let root = ["", "/", "/1", "/1/"].includes(uri.path) ? "" :
-      '<a class="gopher-root" href="gopher://' + escapeHTML(uri.asciiHostPort) + '/">' +
-      '<img src="' + THEME + 'root.png" width="30" height="30" alt="Go to root menu"></a>';
+    let root = "";
+    if (this.fromType !== CAPS && !["", "/", "/1", "/1/"].includes(uri.path)) {
+      let origin = "gopher://" + uri.asciiHostPort;
+      let key = capsKey(channel, uri.asciiHostPort);
+      let delimiter = capsDelimiters.get(key);
+      let parentIcon = "";
+      if (delimiter !== "") {
+        let selector = selectorBytes(uri.filePath);
+        let path = delimiter === undefined ? escapeSelector(selector) + "?caps=parent" :
+                                             escapeSelector(parentSelector(selector, delimiter));
+        parentIcon = this.navIcon(origin + "/1" + path, "up.png", "parentMenu");
+      }
+      root = '<nav class="gopher-root">' + parentIcon +
+             this.navIcon(origin + "/", "root.png", "rootMenu") + '</nav>';
+    }
+
+    let head = '<!doctype html><html><head><meta charset="utf-8">' +
+               '<meta http-equiv="Content-Security-Policy" content="' +
+               escapeHTML(menuPolicy) + '">' +
+               '<title>' + title + ' - ' + escapeHTML(uri.hostPort) + '</title>' +
+               '<link rel="stylesheet" href="' + THEME + 'gopher.css">';
+    if (this.fromType === MENU) {
+      head += '<script defer src="' + THEME + 'previews.js"></script>';
+    } else if (redirect) {
+      head += '<meta http-equiv="refresh" content="0; url=' +
+              escapeHTML(redirect) + '">';
+    }
 
     this.emitHTML(request, context,
-      '<!doctype html><html><head><meta charset="utf-8">' +
-      '<meta http-equiv="Content-Security-Policy" ' +
-      'content="default-src \'none\'; form-action \'self\'; base-uri \'none\'">' +
-      '<title>' + title + ' - ' + escapeHTML(uri.hostPort) + '</title>' +
-      '<link rel="stylesheet" href="' + THEME + 'gopher.css"></head><body>' +
-      '<div class="gopher-page"><header class="gopher-header">' +
+      head + '</head><body><div class="gopher-page"><header class="gopher-header">' +
       '<span class="gopher-url">' + escapeHTML(address) + '</span>' + root +
       '</header><main class="gopher-content">');
     if (this.fromType === SEARCH) {
       this.emitHTML(request, context,
-        '<div class="gopher-query"><h1>Gopher search</h1>' +
-        '<form method="get" action="' + escapeHTML(uri.asciiSpec) +
-        '"><label>Search terms <input name="q" type="search" required></label>' +
-        ' <button type="submit">Search</button></form></div>');
-    } else {
+        '<div class="gopher-query"><h1>Gopher search</h1>' + searchForm(uri.asciiSpec, /^\/(?:2|%32)/i.test(uri.filePath)) + '</div>');
+    } else if (this.fromType === MENU) {
       this.emitHTML(request, context, '<ul class="gopher-menu">');
     }
+  },
+
+  navIcon(url, icon, label) {
+    return '<a href="' + escapeHTML(url) + '">' +
+           '<img src="' + THEME + icon + '" width="30" height="30" alt="' +
+           escapeHTML(strings.GetStringFromName(label)) + '"></a>';
+  },
+
+  finishCaps(request, context) {
+    let channel = request.QueryInterface(Ci.nsIChannel);
+    let uri = channel.URI.clone();
+    let caps = parseCaps(this.buffer);
+    let path = selectorBytes(uri.filePath);
+    let alias = uri.asciiHost.endsWith(".caps");
+    if (alias) {
+      uri.host = uri.asciiHost.slice(0, -5);
+    }
+
+    let delimiter = caps.get("PathDelimiter") || caps.get("PathDelimeter") || "";
+    let key = capsKey(channel, uri.asciiHostPort);
+    if (key !== null) {
+      if (!capsDelimiters.has(key) && capsDelimiters.size >= MAX_CAPS_ENTRIES) {
+        capsDelimiters.delete(capsDelimiters.keys().next().value);
+      }
+      capsDelimiters.set(key, delimiter);
+    }
+
+    if (alias && path.endsWith("caps.txt")) {
+      this.startHTML(request, context);
+      let content = '<dl>';
+      for (let [name, value] of caps) {
+        content += '<dt>' + escapeHTML(name) + '</dt><dd>' +
+                   escapeHTML(value) + '</dd>';
+      }
+      this.emitHTML(request, context, content + '</dl>');
+      return;
+    }
+
+    let parent = parentSelector(path, delimiter);
+    let location = "gopher://" + uri.asciiHostPort + "/1" + escapeSelector(parent);
+    this.startHTML(request, context, location);
+    this.emitHTML(request, context,
+      '<a href="' + escapeHTML(location) + '">' +
+      escapeHTML(strings.GetStringFromName("parentMenu")) + '</a>');
   },
 
   menuRow(line) {
@@ -262,9 +383,26 @@ GopherStreamConverter.prototype = {
       icon = ["icnhURL.png", "External URL"];
     }
 
+    let preview = "";
+    if (link.startsWith("gopher:")) {
+      if (type === "7" || (type === "2" && (!selector || selector === "/"))) {
+        preview = "search";
+      } else if (type === "g" || type === "I" || type === "p") {
+        preview = "image";
+      } else if (type === "0" || (type === "h" && icon === MENU_ICONS.h)) {
+        preview = "frame";
+      }
+    }
+    let toggle = preview ?
+      '<button type="button" class="gopher-preview-toggle" aria-expanded="false" title="' +
+      escapeHTML(strings.GetStringFromName("linkPreview")) +
+      '" data-preview="' + preview + '">+</button>' : "";
+    let form = preview === "search" ? '<template>' + searchForm(link, type === "2") + '</template>' : "";
+
     this.rows++;
-    return '<li' + style + '><a href="' + escapeHTML(link) + '">' +
-           menuIcon(icon) + display + '</a></li>';
+    return '<li' + style + '><div class="gopher-entry">' + toggle +
+           '<a href="' + escapeHTML(link) + '">' + menuIcon(icon) + display +
+           '</a></div>' + form + '</li>';
   },
 
   menuData(request, context, bytes, atEnd) {
@@ -304,6 +442,11 @@ GopherStreamConverter.prototype = {
     let bytes = this.input.readBytes(count);
     if (this.fromType === MENU) {
       this.menuData(request, context, bytes, false);
+    } else if (this.fromType === CAPS) {
+      if (this.buffer.length + bytes.length > MAX_MENU_LINE) {
+        throw Cr.NS_ERROR_CORRUPTED_CONTENT;
+      }
+      this.buffer += bytes;
     } else if (this.fromType === TEXT) {
       // OverbiteFF kept the last chunk to remove the dot terminator. A
       // fixed tail also handles terminators split across socket segments.
@@ -330,7 +473,11 @@ GopherStreamConverter.prototype = {
               throw Cr.NS_ERROR_CORRUPTED_CONTENT;
             }
           }
-          this.startHTML(request, context);
+          if (this.fromType === CAPS) {
+            this.finishCaps(request, context);
+          } else {
+            this.startHTML(request, context);
+          }
           this.emitHTML(request, context, (this.fromType === MENU ? "</ul>" : "") +
                                          "</main></div></body></html>");
         }

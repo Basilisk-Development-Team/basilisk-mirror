@@ -22,6 +22,11 @@ the Mozilla Public License.
 Updated generic image items to use Basilisk's MIME mappings and image
 decoders, retaining OverbiteFF's JPEG fallback and legacy aliases.
 
+Restored OverbiteFF's inline previews, CAPS parent navigation, legacy text
+services, and textual response handling in the native components. Adapted
+interface.js into the content-only previews.js and reused the parent icon
+with the same attribution as the other menu icons.
+
 Original OverbiteFF license notice
 
 This code is issued under a disjunctive tri-license giving you the choice of

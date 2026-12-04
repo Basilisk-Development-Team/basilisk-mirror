@@ -4321,6 +4321,11 @@ var TabsProgressListener = {
     // We check isRemoteBrowser here to avoid requesting the doc CPOW
     let doc = isRemoteBrowser ? null : aWebProgress.DOMWindow.document;
 
+    if (aWebProgress.isTopLevel && aStateFlags & Ci.nsIWebProgressListener.STATE_STOP &&
+        Components.isSuccessCode(aStatus) && aBrowser.currentURI.schemeIs("gopher")) {
+      this.showGopherNavigation(aBrowser, aRequest);
+    }
+
     if (!isRemoteBrowser &&
         aStateFlags & Ci.nsIWebProgressListener.STATE_STOP &&
         Components.isSuccessCode(aStatus) &&
@@ -4339,6 +4344,35 @@ var TabsProgressListener = {
           event.target.documentElement.removeAttribute("hasBrowserHandlers");
       }, true);
     }
+  },
+
+  showGopherNavigation(aBrowser, aRequest) {
+    if (!(aRequest instanceof Ci.nsIChannel) || !(aRequest instanceof Ci.nsIPropertyBag2) ||
+        !aRequest.hasKey("gopherFile") || !aRequest.URI.equals(aBrowser.currentURI)) {
+      return;
+    }
+    let box = gBrowser.getNotificationBox(aBrowser);
+    if (box.getNotificationWithValue("gopher-navigation")) {
+      return;
+    }
+
+    let uri = aRequest.URI;
+    let strings = Services.strings.createBundle("chrome://browser/locale/gopher.properties");
+    let root = "gopher://" + uri.asciiHostPort;
+    let selector = uri.filePath.replace(/^\/(?:%[0-9a-f]{2}|.)/i, "");
+    let parent = root + "/1" + selector + "?caps=parent";
+    let buttons = [
+      {
+        label: strings.GetStringFromName("rootMenu"),
+        callback() { aBrowser.loadURI(root + "/"); }
+      },
+      {
+        label: strings.GetStringFromName("parentMenu"),
+        callback() { aBrowser.loadURI(parent); }
+      }
+    ];
+    box.appendNotification(uri.hostPort, "gopher-navigation", null,
+                           box.PRIORITY_INFO_LOW, buttons);
   },
 
   onLocationChange: function (aBrowser, aWebProgress, aRequest, aLocationURI,

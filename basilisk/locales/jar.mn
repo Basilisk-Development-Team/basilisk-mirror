@@ -21,6 +21,7 @@
   locale/browser/browser.properties                             (%chrome/browser/browser.properties)
   locale/browser/customizableui/customizableWidgets.properties  (%chrome/browser/customizableui/customizableWidgets.properties)
   locale/browser/containers.properties                          (%chrome/browser/containers.properties)
+  locale/browser/gopher.properties                              (%chrome/browser/gopher.properties)
   locale/browser/lightweightThemes.properties                   (%chrome/browser/lightweightThemes.properties)
   locale/browser/newTab.dtd                                     (%chrome/browser/newTab.dtd)
   locale/browser/newTab.properties                              (%chrome/browser/newTab.properties)

@@ -553,6 +553,7 @@ pref("privacy.exposeContentTitleInWindow", true);
 pref("privacy.exposeContentTitleInWindow.pbm", false);
 
 pref("network.gopher.enabled", true);
+pref("network.gopher.stripTextTerminator", true);
 
 pref("network.proxy.share_proxy_settings",  false); // use the same proxy settings for all protocols
 

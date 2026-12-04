@@ -81,14 +81,17 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "nsIContentPolicy.h"
 #include "nsIMIMEService.h"
 #include "nsIPipe.h"
+#include "nsIPropertyBag2.h"
 #include "nsIProtocolProxyCallback.h"
 #include "nsIProtocolProxyService.h"
 #include "nsIProxiedProtocolHandler.h"
 #include "nsIProxyInfo.h"
 #include "nsIPrincipal.h"
+#include "nsIPrompt.h"
 #include "nsISocketTransport.h"
 #include "nsISocketTransportService.h"
 #include "nsIStandardURL.h"
+#include "nsIStringBundle.h"
 #include "nsIURL.h"
 #include "nsNetCID.h"
 #include "nsNetUtil.h"
@@ -137,6 +140,43 @@ HasControl(const nsACString& aInput)
     }
   }
   return false;
+}
+
+bool
+IsGopherPort(int32_t aPort)
+{
+  // OverbiteFF's Gopher and hybrid server ports. The other legacy
+  // services have separate, narrower rules below.
+  switch (aPort) {
+    case 70: case 71: case 72: case 80: case 1070: case 2347:
+    case 3000: case 3070: case 3099: case 4323: case 7055: case 7070:
+    case 7071: case 7072: case 7077: case 7080: case 7777: case 27070:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool
+IsMenuPreview(nsILoadInfo* aLoadInfo, char aType)
+{
+  auto policyType = aLoadInfo->GetExternalContentPolicyType();
+  if (!(policyType == nsIContentPolicy::TYPE_IMAGE &&
+        (aType == 'g' || aType == 'p' || aType == 'I')) &&
+      !(policyType == nsIContentPolicy::TYPE_SUBDOCUMENT &&
+        (aType == '0' || aType == 'h'))) {
+    return false;
+  }
+
+  nsINode* node = aLoadInfo->LoadingNode();
+  if (!node) {
+    return false;
+  }
+  nsCOMPtr<nsIPropertyBag2> source = do_QueryInterface(node->OwnerDoc()->GetChannel());
+  bool isMenu = false;
+  return source &&
+         NS_SUCCEEDED(source->GetPropertyAsBool(NS_LITERAL_STRING("gopherMenu"),
+                                                &isMenu)) && isMenu;
 }
 
 // Type I carries no format on the wire. Use the browser's MIME mappings
@@ -196,7 +236,6 @@ ContentType(char aType)
     case 'h': return "text/html";
     case 'p': return "image/png";
     case 'x': return "application/xml";
-    case 's': return "audio/basic";
     default: return "application/octet-stream";
   }
 }
@@ -224,6 +263,8 @@ private:
                              nsIChannel** aChannel) override;
   void OnChannelDone() override;
   nsresult Connect(nsIProxyInfo* aProxy);
+  bool Confirm(const char* aTitleKey, const char* aMessageKey,
+               const char16_t* aArgument = nullptr);
 
   nsCOMPtr<nsIProxyInfo> mProxy;
   nsCOMPtr<nsIURI> mProxyURI;
@@ -272,6 +313,23 @@ GopherChannel::OpenContentStream(bool aAsync, nsIInputStream** aStream,
   NS_UnescapeURL(item);
   char type = item.IsEmpty() ? '1' : item[0];
   nsCString selector(Substring(item, item.IsEmpty() ? 0 : 1));
+  bool externalURL = type == 'h' &&
+    (StringBeginsWith(selector, NS_LITERAL_CSTRING("URL:")) ||
+     StringBeginsWith(selector, NS_LITERAL_CSTRING("/URL:")));
+  bool capsAlias = StringEndsWith(mHost, NS_LITERAL_CSTRING(".caps"));
+  bool capsRequest = capsAlias || (type == '1' && query.EqualsLiteral("caps=parent"));
+  if (capsAlias) {
+    mHost.Truncate(mHost.Length() - 5);
+    NS_ENSURE_FALSE(mHost.IsEmpty(), NS_ERROR_MALFORMED_URI);
+    nsresult rv = URI()->Clone(getter_AddRefs(mProxyURI));
+    NS_ENSURE_SUCCESS(rv, rv);
+    rv = mProxyURI->SetHost(mHost);
+    NS_ENSURE_SUCCESS(rv, rv);
+  }
+  if (capsRequest) {
+    query.Truncate();
+  }
+
   int32_t separator = selector.FindChar('\t');
   bool hasSearch = separator >= 0 || !query.IsEmpty();
   if (type == '7' || type == '2') {
@@ -284,12 +342,15 @@ GopherChannel::OpenContentStream(bool aAsync, nsIInputStream** aStream,
     } else {
       if (StringBeginsWith(query, NS_LITERAL_CSTRING("q="))) {
         query.Cut(0, 2);
+        query.ReplaceChar('+', ' ');
       }
-      query.ReplaceChar('+', ' ');
       NS_UnescapeURL(query);
     }
-  } else if (!query.IsEmpty() && type != 'h') {
-    return NS_ERROR_MALFORMED_URI;
+  } else if (!query.IsEmpty() && !externalURL) {
+    NS_UnescapeURL(query);
+    selector.Append('?');
+    selector.Append(query);
+    query.Truncate();
   }
 
   if (type < '!' || static_cast<unsigned char>(type) > '~' ||
@@ -298,30 +359,39 @@ GopherChannel::OpenContentStream(bool aAsync, nsIInputStream** aStream,
     return NS_ERROR_MALFORMED_URI;
   }
 
-  // Never relax Necko's restricted ports. Reserve low ports for Gopher and
-  // CSO, and never send ordinary selectors to the CSO port.
-  if ((mPort < 1024 && mPort != 70 && mPort != 71 && mPort != 72 &&
-       !(mPort == 105 && type == '2')) ||
-      (type == '2' && mPort < 1024 && mPort != 105)) {
+  // The legacy text services accept only type 0. Daytime has no
+  // request line. Keep all three services out of subresource loads.
+  bool daytime = mPort == 13 && type == '0' && selector.IsEmpty();
+  bool legacyText = daytime || ((mPort == 43 || mPort == 79) && type == '0');
+  bool gopherPort = IsGopherPort(mPort);
+  if (!gopherPort && !legacyText && !(mPort == 105 && type == '2')) {
     return NS_ERROR_PORT_ACCESS_NOT_ALLOWED;
   }
-  if (type == 'i' || type == '3' || type == '8' || type == 'T') {
+  if (capsRequest && !gopherPort) {
+    return NS_ERROR_PORT_ACCESS_NOT_ALLOWED;
+  }
+  if (!capsRequest && (type == 'i' || type == '3' || type == '8' || type == 'T')) {
     return NS_ERROR_MALFORMED_URI;
   }
 
+  bool topLevel = mLoadInfo && mLoadInfo->GetExternalContentPolicyType() ==
+                              nsIContentPolicy::TYPE_DOCUMENT;
   if (mLoadInfo) {
     auto policyType = mLoadInfo->GetExternalContentPolicyType();
-    nsIPrincipal* principal = mLoadInfo->LoadingPrincipal();
-    if (policyType != nsIContentPolicy::TYPE_DOCUMENT &&
-        policyType != nsIContentPolicy::TYPE_SAVEAS_DOWNLOAD) {
+    if (!topLevel && policyType != nsIContentPolicy::TYPE_SAVEAS_DOWNLOAD) {
+      if (legacyText || mPort == 105 || externalURL || capsRequest) {
+        return NS_ERROR_DOM_BAD_URI;
+      }
+      nsIPrincipal* principal = mLoadInfo->LoadingPrincipal();
       NS_ENSURE_TRUE(principal, NS_ERROR_DOM_BAD_URI);
-      nsresult rv = principal->CheckMayLoad(url, false, false);
-      NS_ENSURE_SUCCESS(rv, rv);
+      if (!IsMenuPreview(mLoadInfo, type)) {
+        nsresult rv = principal->CheckMayLoad(url, false, false);
+        NS_ENSURE_SUCCESS(rv, rv);
+      }
     }
   }
 
-  if (type == 'h' && (StringBeginsWith(selector, NS_LITERAL_CSTRING("URL:")) ||
-                      StringBeginsWith(selector, NS_LITERAL_CSTRING("/URL:")))) {
+  if (externalURL && !capsRequest) {
     uint32_t prefixLength = selector[0] == '/' ? 5 : 4;
     nsAutoCString target(Substring(selector, prefixLength));
     if (!query.IsEmpty()) {
@@ -330,18 +400,49 @@ GopherChannel::OpenContentStream(bool aAsync, nsIInputStream** aStream,
     }
     nsCOMPtr<nsIURI> targetURI;
     nsresult rv = NS_NewURI(getter_AddRefs(targetURI), target);
-    bool http = false, https = false;
     NS_ENSURE_SUCCESS(rv, rv);
-    targetURI->SchemeIs("http", &http);
-    targetURI->SchemeIs("https", &https);
-    if (!http && !https) {
+    nsAutoCString scheme, host, credentials;
+    targetURI->GetScheme(scheme);
+    targetURI->GetAsciiHost(host);
+    targetURI->GetUserPass(credentials);
+    if (!(scheme.EqualsLiteral("http") || scheme.EqualsLiteral("https") ||
+          scheme.EqualsLiteral("ftp") || scheme.EqualsLiteral("gopher")) ||
+        host.IsEmpty() || !credentials.IsEmpty()) {
       return NS_ERROR_MALFORMED_URI;
+    }
+    nsAutoCString spec;
+    targetURI->GetAsciiSpec(spec);
+    if (!topLevel || !Confirm("externalTitle", "externalMessage",
+                              NS_ConvertUTF8toUTF16(spec).get())) {
+      return NS_BINDING_ABORTED;
     }
     return NS_NewChannelInternal(aChannel, targetURI, mLoadInfo);
   }
 
+  if (topLevel && gopherPort && !capsRequest && !hasSearch && type != '1' &&
+      type != '2' && type != '7' && (selector.IsEmpty() || selector.Last() == '/')) {
+    const char fixPref[] = "network.gopher.fixItemType";
+    bool fix;
+    if (NS_FAILED(Preferences::GetBool(fixPref, &fix))) {
+      fix = Confirm("itemTypeTitle", "itemTypeMessage");
+    }
+    if (fix) {
+      nsCOMPtr<nsIURI> menuURI;
+      nsresult rv = URI()->Clone(getter_AddRefs(menuURI));
+      NS_ENSURE_SUCCESS(rv, rv);
+      nsCString itemPath(path);
+      int32_t typeLength = itemPath[1] == '%' ? 3 : 1;
+      itemPath.Replace(1, typeLength, '1');
+      rv = menuURI->SetPath(itemPath);
+      NS_ENSURE_SUCCESS(rv, rv);
+      return NS_NewChannelInternal(aChannel, menuURI, mLoadInfo);
+    }
+  }
+
   nsAutoCString mimeType;
-  if (type == 'I') {
+  if (capsRequest) {
+    mimeType.AssignLiteral("text/html");
+  } else if (type == 'I') {
     GenericImageType(selector, mimeType);
   } else {
     mimeType.Assign(ContentType(type));
@@ -351,15 +452,28 @@ GopherChannel::OpenContentStream(bool aAsync, nsIInputStream** aStream,
   GetLoadFlags(&loadFlags);
   SetLoadFlags(loadFlags & ~nsIChannel::LOAD_CALL_CONTENT_SNIFFERS);
 
-  bool searchForm = (type == '7' && !hasSearch) ||
-                    (type == '2' && !hasSearch && selector.IsEmpty());
-  if (searchForm || type == '1' || type == '7') {
+  bool searchForm = !capsRequest &&
+    ((type == '7' && !hasSearch) ||
+     (type == '2' && !hasSearch && (selector.IsEmpty() || selector.EqualsLiteral("/"))));
+  if (topLevel && gopherPort && !capsRequest && !searchForm && type != '1' && type != '7') {
+    SetPropertyAsBool(NS_LITERAL_STRING("gopherFile"), true);
+  }
+  if (capsRequest) {
+    nsresult rv = PushStreamConverter("application/x-gopher-caps", "text/html");
+    NS_ENSURE_SUCCESS(rv, rv);
+  } else if (searchForm || type == '1' || type == '7') {
+    if (!searchForm) {
+      SetPropertyAsBool(NS_LITERAL_STRING("gopherMenu"), true);
+    }
     nsresult rv = PushStreamConverter(searchForm ? "application/x-gopher-search" :
                                                  "application/x-gopher-menu",
                                       "text/html");
     NS_ENSURE_SUCCESS(rv, rv);
-  } else if (type == '0') {
-    nsresult rv = PushStreamConverter("application/x-gopher-text", "text/plain");
+  } else if (Preferences::GetBool("network.gopher.stripTextTerminator", true) &&
+             (StringBeginsWith(mimeType, NS_LITERAL_CSTRING("text/")) ||
+              mimeType.EqualsLiteral("application/xml") ||
+              mimeType.EqualsLiteral("image/svg+xml"))) {
+    nsresult rv = PushStreamConverter("application/x-gopher-text", mimeType.get());
     NS_ENSURE_SUCCESS(rv, rv);
   } else if (mimeType.EqualsLiteral("application/octet-stream")) {
     SetContentDisposition(nsIChannel::DISPOSITION_ATTACHMENT);
@@ -376,17 +490,19 @@ GopherChannel::OpenContentStream(bool aAsync, nsIInputStream** aStream,
     return NS_ERROR_OFFLINE;
   }
 
-  if (type == '2') {
+  if (capsRequest) {
+    mRequest.AssignLiteral("caps.txt\r\n");
+  } else if (type == '2') {
     mRequest.Assign(hasSearch ? query : selector);
-    if (!StringBeginsWith(mRequest, NS_LITERAL_CSTRING("query "),
+    if (hasSearch && !StringBeginsWith(mRequest, NS_LITERAL_CSTRING("query "),
                           nsCaseInsensitiveCStringComparator())) {
       mRequest.Insert("query ", 0);
       mRequest.AppendLiteral(" return all");
     }
     mRequest.AppendLiteral("\r\nquit\r\n");
-  } else {
+  } else if (!daytime) {
     mRequest.Assign(selector);
-    if (type == '7' && hasSearch) {
+    if (type == '7' && (separator >= 0 || !query.IsEmpty())) {
       mRequest.Append('\t');
       mRequest.Append(query);
     }
@@ -412,6 +528,39 @@ GopherChannel::OpenContentStream(bool aAsync, nsIInputStream** aStream,
   NS_ENSURE_SUCCESS(rv, rv);
   response.forget(aStream);
   return NS_OK;
+}
+
+bool
+GopherChannel::Confirm(const char* aTitleKey, const char* aMessageKey,
+                       const char16_t* aArgument)
+{
+  nsCOMPtr<nsIPrompt> prompt;
+  GetCallback(prompt);
+  nsCOMPtr<nsIStringBundleService> strings = do_GetService(NS_STRINGBUNDLE_CONTRACTID);
+  if (!prompt || !strings) {
+    return false;
+  }
+  nsCOMPtr<nsIStringBundle> bundle;
+  nsresult rv = strings->CreateBundle("chrome://browser/locale/gopher.properties",
+                                      getter_AddRefs(bundle));
+  if (NS_FAILED(rv)) {
+    return false;
+  }
+
+  nsXPIDLString title, message;
+  rv = bundle->GetStringFromName(NS_ConvertASCIItoUTF16(aTitleKey).get(),
+                                 getter_Copies(title));
+  if (NS_FAILED(rv)) {
+    return false;
+  }
+  const NS_ConvertASCIItoUTF16 key(aMessageKey);
+  rv = aArgument ? bundle->FormatStringFromName(key.get(), &aArgument, 1,
+                                                getter_Copies(message)) :
+                   bundle->GetStringFromName(key.get(), getter_Copies(message));
+  bool confirmed = false;
+  return NS_SUCCEEDED(rv) &&
+         NS_SUCCEEDED(prompt->Confirm(title.get(), message.get(), &confirmed)) &&
+         confirmed;
 }
 
 NS_IMETHODIMP
@@ -458,16 +607,18 @@ GopherChannel::Connect(nsIProxyInfo* aProxy)
 
   nsCOMPtr<nsIInputStream> input, request;
   nsCOMPtr<nsIOutputStream> output;
-  rv = NS_NewCStringInputStream(getter_AddRefs(request), mRequest);
-  NS_ENSURE_SUCCESS(rv, rv);
   rv = mTransport->OpenInputStream(nsITransport::OPEN_UNBUFFERED, 0, 0,
                                    getter_AddRefs(input));
   NS_ENSURE_SUCCESS(rv, rv);
-  rv = mTransport->OpenOutputStream(nsITransport::OPEN_UNBUFFERED, 0, 0,
-                                    getter_AddRefs(output));
-  NS_ENSURE_SUCCESS(rv, rv);
-  rv = NS_AsyncCopy(request, output, target, NS_ASYNCCOPY_VIA_READSEGMENTS);
-  NS_ENSURE_SUCCESS(rv, rv);
+  if (!mRequest.IsEmpty()) {
+    rv = NS_NewCStringInputStream(getter_AddRefs(request), mRequest);
+    NS_ENSURE_SUCCESS(rv, rv);
+    rv = mTransport->OpenOutputStream(nsITransport::OPEN_UNBUFFERED, 0, 0,
+                                      getter_AddRefs(output));
+    NS_ENSURE_SUCCESS(rv, rv);
+    rv = NS_AsyncCopy(request, output, target, NS_ASYNCCOPY_VIA_READSEGMENTS);
+    NS_ENSURE_SUCCESS(rv, rv);
+  }
   return NS_AsyncCopy(input, mResponse, target, NS_ASYNCCOPY_VIA_WRITESEGMENTS);
 }
 
@@ -538,7 +689,8 @@ GopherProtocol::GetProtocolFlags(uint32_t* aFlags)
 NS_IMETHODIMP
 GopherProtocol::AllowPort(int32_t aPort, const char* aScheme, bool* aAllowed)
 {
-  *aAllowed = false;
+  // Check the item type and load context in OpenContentStream.
+  *aAllowed = aPort == 13 || aPort == 43 || aPort == 79;
   return NS_OK;
 }
 
