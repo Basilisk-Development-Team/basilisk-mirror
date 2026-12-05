@@ -893,18 +893,24 @@ addEventListener("DOMContentLoaded", function onDCL() {
 
 var gBrowserInit = {
   delayedStartupFinished: false,
+  _tabPrefs: ["browser.tabs.belowNavigation", "browser.tabs.rectangular"],
 
   observe(subject, topic, pref) {
     if (pref == "browser.tabs.belowNavigation") {
       let below = Services.prefs.getBoolPref(pref);
       document.documentElement.toggleAttribute("tabsbelowtoolbar", below);
       TabsInTitlebar.allowedBy("tabs-below-navigation", !below);
+    } else if (pref == "browser.tabs.rectangular") {
+      document.documentElement.toggleAttribute("rectangulartabs",
+                                               Services.prefs.getBoolPref(pref));
     }
   },
 
   onLoad: function() {
-    Services.prefs.addObserver("browser.tabs.belowNavigation", this, false);
-    this.observe(null, "nsPref:changed", "browser.tabs.belowNavigation");
+    for (let pref of this._tabPrefs) {
+      Services.prefs.addObserver(pref, this, false);
+      this.observe(null, "nsPref:changed", pref);
+    }
     gBrowser.addEventListener("DOMUpdatePageReport", gPopupBlockerObserver, false);
 
     Services.obs.addObserver(gPluginHandler.NPAPIPluginCrashed, "plugin-crashed", false);
@@ -1348,7 +1354,9 @@ var gBrowserInit = {
     // First clean up services initialized in gBrowserInit.onLoad (or those whose
     // uninit methods don't depend on the services having been initialized).
 
-    Services.prefs.removeObserver("browser.tabs.belowNavigation", this);
+    for (let pref of this._tabPrefs) {
+      Services.prefs.removeObserver(pref, this);
+    }
     CombinedStopReload.uninit();
     gContextualIdentity.uninit();
 

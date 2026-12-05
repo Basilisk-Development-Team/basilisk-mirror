@@ -21,3 +21,4 @@
 <!ENTITY showTabsInTaskbar.accesskey      "k">
 <!ENTITY tabsGroup.label          "Tabs">
 <!ENTITY tabsBelowNavigation.label "Show tabs below the navigation toolbar">
+<!ENTITY rectangularTabs.label "Use rectangular tabs">

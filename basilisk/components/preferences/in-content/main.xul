@@ -78,6 +78,9 @@
     <preference id="browser.tabs.belowNavigation"
                 name="browser.tabs.belowNavigation"
                 type="bool"/>
+    <preference id="browser.tabs.rectangular"
+                name="browser.tabs.rectangular"
+                type="bool"/>
     <preference id="browser.tabs.loadInBackground"
                 name="browser.tabs.loadInBackground"
                 type="bool"
@@ -248,6 +251,9 @@
 
     <checkbox label="&tabsBelowNavigation.label;"
               preference="browser.tabs.belowNavigation"/>
+
+    <checkbox label="&rectangularTabs.label;"
+              preference="browser.tabs.rectangular"/>
 
     <checkbox id="ctrlTabRecentlyUsedOrder" label="&ctrlTabRecentlyUsedOrder.label;"
               accesskey="&ctrlTabRecentlyUsedOrder.accesskey;"
