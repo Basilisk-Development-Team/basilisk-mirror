@@ -905,7 +905,8 @@ nsContextMenu.prototype = {
   },
 
   _openLinkInParameters : function (extra) {
-    let params = { charset: gContextMenuContentData.charSet,
+    let params = { currentBrowser: this.browser,
+                   charset: gContextMenuContentData.charSet,
                    originPrincipal: this.principal,
                    triggeringPrincipal: this.principal,
                    referrerURI: gContextMenuContentData.documentURIObject,
@@ -965,7 +966,9 @@ nsContextMenu.prototype = {
   openLinkInContainerTab: function(event) {
     let target = event && event.target;
     let userContextId = target ? parseInt(target.getAttribute("usercontextid"), 10) || 0 : 0;
-    if (!userContextId) {
+    if (!ContextualIdentityService.uiEnabled ||
+        PrivateBrowsingUtils.isWindowPrivate(window) ||
+        !ContextualIdentityService.getIdentityFromId(userContextId)) {
       return;
     }
     urlSecurityCheck(this.linkURL, this.principal);

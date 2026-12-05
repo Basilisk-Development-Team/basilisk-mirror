@@ -887,28 +887,39 @@
         <body>
           <![CDATA[
             let browser = this.getBrowserForTab(aTab);
-            browser.mIconURL = aURI instanceof Ci.nsIURI ? aURI.spec : aURI;
             let loadingPrincipal = aLoadingPrincipal
               ? aLoadingPrincipal
               : Services.scriptSecurityManager.getSystemPrincipal();
 
-            if (aURI) {
-              if (!(aURI instanceof Ci.nsIURI)) {
-                aURI = makeURI(aURI);
+            if (aURI && !(aURI instanceof Ci.nsIURI)) {
+              aURI = makeURI(aURI);
+            }
+            if (aURI && (aURI.schemeIs("http") || aURI.schemeIs("https"))) {
+              let attrs = browser.docShell.getOriginAttributes();
+              let principalAttrs = loadingPrincipal.originAttributes;
+              if (attrs.userContextId != principalAttrs.userContextId ||
+                  attrs.privateBrowsingId != principalAttrs.privateBrowsingId) {
+                // A saved icon can carry a principal from the wrong context.
+                // Let the restored page supply the icon again after it loads.
+                aURI = null;
               }
+            }
+
+            browser.mIconURL = aURI ? aURI.spec : null;
+            if (aURI) {
               PlacesUIUtils.loadFavicon(browser, loadingPrincipal, aURI);
             }
 
             let sizedIconUrl = browser.mIconURL || "";
             if (sizedIconUrl != aTab.getAttribute("image")) {
               if (sizedIconUrl) {
-                aTab.setAttribute("image", sizedIconUrl);
                 if (!browser.mIconLoadingPrincipal ||
                     !browser.mIconLoadingPrincipal.equals(loadingPrincipal)) {
                   aTab.setAttribute("iconLoadingPrincipal",
                     this.serializationHelper.serializeToString(loadingPrincipal));
                   browser.mIconLoadingPrincipal = loadingPrincipal;
                 }
+                aTab.setAttribute("image", sizedIconUrl);
               }
               else {
                 aTab.removeAttribute("image");
@@ -1589,7 +1600,8 @@
             return;
 
           if (aUserContextId === undefined) {
-            aUserContextId = parseInt(this.selectedBrowser.getAttribute("usercontextid"), 10) || 0;
+            let browser = aReplace && aTargetTab ? aTargetTab.linkedBrowser : this.selectedBrowser;
+            aUserContextId = browser.docShell.getOriginAttributes().userContextId;
           }
 
           // The tab selected after this new tab is closed (i.e. the new tab's
@@ -1693,6 +1705,38 @@
               return false;
             }
 
+            return this._rebuildBrowser(aBrowser, aShouldBeRemote, aOpener,
+                                        aFreshProcess);
+          ]]>
+        </body>
+      </method>
+
+      <method name="setBrowserUserContextId">
+        <parameter name="aBrowser"/>
+        <parameter name="aUserContextId"/>
+        <body>
+          <![CDATA[
+            ContextualIdentityService.reserveUserContextId(aUserContextId);
+            let currentId = aBrowser.docShell.getOriginAttributes().userContextId;
+            if (currentId && currentId != aUserContextId) {
+              throw new Error("A container browser cannot be reassigned");
+            }
+            if (currentId != aUserContextId) {
+              this._rebuildBrowser(aBrowser, false, null, false, aUserContextId);
+              this._tabAttrModified(this.getTabForBrowser(aBrowser), ["usercontextid"]);
+            }
+          ]]>
+        </body>
+      </method>
+
+      <method name="_rebuildBrowser">
+        <parameter name="aBrowser"/>
+        <parameter name="aShouldBeRemote"/>
+        <parameter name="aOpener"/>
+        <parameter name="aFreshProcess"/>
+        <parameter name="aUserContextId"/>
+        <body>
+          <![CDATA[
             let tab = this.getTabForBrowser(aBrowser);
             let evt = document.createEvent("Events");
             evt.initEvent("BeforeTabRemotenessChange", true, false);
@@ -1727,6 +1771,12 @@
             let parent = aBrowser.parentNode;
             parent.removeChild(aBrowser);
             aBrowser.setAttribute("remote", aShouldBeRemote ? "true" : "false");
+
+            // The frame loader reads this attribute when creating its docshell.
+            if (aUserContextId !== undefined) {
+              aBrowser.setAttribute("usercontextid", aUserContextId);
+              tab.setAttribute("usercontextid", aUserContextId);
+            }
 
             // NB: This works with the hack in the browser constructor that
             // turns this normal property into a field.
@@ -2152,6 +2202,8 @@
             }
 
             if (aUserContextId) {
+              aUserContextId = Number(aUserContextId);
+              ContextualIdentityService.reserveUserContextId(aUserContextId);
               t.setAttribute("usercontextid", aUserContextId);
             }
 
@@ -2778,6 +2830,9 @@
             if (ourBrowser.isRemoteBrowser != otherBrowser.isRemoteBrowser)
               return;
 
+            this.setBrowserUserContextId(ourBrowser,
+              otherBrowser.docShell.getOriginAttributes().userContextId);
+
             // That's gBrowser for the other window, not the tab's browser!
             var remoteBrowser = aOtherTab.ownerDocument.defaultView.gBrowser;
             var isPending = aOtherTab.hasAttribute("pending");
@@ -2816,17 +2871,6 @@
               aOurTab._sharingState = aOtherTab._sharingState;
               webrtcUI.swapBrowserForNotification(otherBrowser, ourBrowser);
             }
-            if (aOtherTab.hasAttribute("usercontextid")) {
-              let userContextId = aOtherTab.getAttribute("usercontextid");
-              aOurTab.setAttribute("usercontextid", userContextId);
-              ourBrowser.setAttribute("usercontextid", userContextId);
-              modifiedAttrs.push("usercontextid");
-            } else {
-              aOurTab.removeAttribute("usercontextid");
-              ourBrowser.removeAttribute("usercontextid");
-              modifiedAttrs.push("usercontextid");
-            }
-
             // If the other tab is pending (i.e. has not been restored, yet)
             // then do not switch docShells but retrieve the other tab's state
             // and apply it to our tab.
@@ -3193,6 +3237,9 @@
               return null;
 
             var options = "chrome,dialog=no,all";
+            if (PrivateBrowsingUtils.isWindowPrivate(window)) {
+              options += ",private";
+            }
             for (var name in aOptions)
               options += "," + name + "=" + aOptions[name];
 
@@ -3296,7 +3343,15 @@
           // Swap the dropped tab with a new one we create and then close
           // it in the other window (making it seem to have moved between
           // windows).
-          let params = { eventDetail: { adoptedTab: aTab } };
+          if (PrivateBrowsingUtils.isWindowPrivate(window) !=
+              PrivateBrowsingUtils.isWindowPrivate(aTab.ownerGlobal)) {
+            return null;
+          }
+
+          let params = {
+            eventDetail: { adoptedTab: aTab },
+            userContextId: aTab.linkedBrowser.docShell.getOriginAttributes().userContextId,
+          };
           let newTab = this.addTab("about:blank", params);
           let newBrowser = this.getBrowserForTab(newTab);
           let newURL = aTab.linkedBrowser.currentURI.spec;

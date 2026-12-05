@@ -1117,6 +1117,9 @@ var gBrowserInit = {
         gBrowser.docShell;
 
         try {
+          if (tabToOpen.pinned) {
+            gBrowser.pinTab(gBrowser.selectedTab);
+          }
           gBrowser.swapBrowsersAndCloseOther(gBrowser.selectedTab, tabToOpen);
         } catch (e) {
           Cu.reportError(e);
@@ -1128,7 +1131,12 @@ var gBrowserInit = {
       //                 [5]: referrerPolicy (int)
       //                 [6]: originPrincipal (nsIPrincipal)
       //                 [7]: triggeringPrincipal (nsIPrincipal)
+      //                 [8]: userContextId (number)
       else if (window.arguments.length >= 3) {
+        let context = window.arguments[8];
+        if (typeof context == "number" && context) {
+          gBrowser.setBrowserUserContextId(gBrowser.selectedBrowser, context);
+        }
         let referrerURI = window.arguments[2];
         if (typeof(referrerURI) == "string") {
           try {
@@ -1907,7 +1915,8 @@ function onNewTabButtonMenuShowing(event) {
 function openNewUserContextTab(event) {
   let target = event && event.target;
   let userContextId = target ? parseInt(target.getAttribute("usercontextid"), 10) || 0 : 0;
-  if (!userContextId) {
+  if (!gContextualIdentity._canShowUI ||
+      !ContextualIdentityService.getIdentityFromId(userContextId)) {
     return;
   }
 
@@ -4526,6 +4535,8 @@ nsBrowserAccess.prototype = {
     }
 
     let loadInBackground = gPrefService.getBoolPref("browser.tabs.loadDivertedInBackground");
+    let userContextId = aTriggeringPrincipal ?
+      aTriggeringPrincipal.originAttributes.userContextId : 0;
 
     let tab = win.gBrowser.loadOneTab(aURI ? aURI.spec : "about:blank", {
                                       triggeringPrincipal: aTriggeringPrincipal,
@@ -4535,6 +4546,7 @@ nsBrowserAccess.prototype = {
                                       inBackground: loadInBackground,
                                       forceNotRemote: aForceNotRemote,
                                       opener: aOpener,
+                                      userContextId,
                                       });
     let browser = win.gBrowser.getBrowserForTab(tab);
 
@@ -4597,7 +4609,9 @@ nsBrowserAccess.prototype = {
         }
         // Pass all params to openDialog to ensure that "url" isn't passed through
         // loadOneOrMoreURIs, which splits based on "|"
-        newWindow = openDialog(getBrowserURL(), "_blank", features, url, null, null, null);
+        let context = triggeringPrincipal ? triggeringPrincipal.originAttributes.userContextId : 0;
+        newWindow = openDialog(getBrowserURL(), "_blank", features, url, null, null, null,
+                               null, null, null, triggeringPrincipal, context);
         break;
       case Ci.nsIBrowserDOMWindow.OPEN_NEWTAB :
         // If we have an opener, that means that the caller is expecting access
@@ -4646,7 +4660,7 @@ nsBrowserAccess.prototype = {
                                         aParams.referrerPolicy,
                                         aParams.isPrivate,
                                         isExternal, false,
-                                        aParams.triggeringPrincipal);
+                                        null, aParams.triggeringPrincipal);
     if (browser)
       return browser.QueryInterface(Ci.nsIFrameLoaderOwner);
 
@@ -6189,8 +6203,6 @@ var gContextualIdentity = {
     }
     this._initialized = true;
 
-    SessionStore.persistTabAttribute("usercontextid");
-
     Services.obs.addObserver(this, "contextual-identity-added", false);
     Services.obs.addObserver(this, "contextual-identity-updated", false);
     Services.obs.addObserver(this, "contextual-identity-removed", false);
@@ -6273,16 +6285,6 @@ var gContextualIdentity = {
   updateTab(tab) {
     let userContextId = parseInt(tab.getAttribute("usercontextid"), 10) || 0;
     let identity = ContextualIdentityService.getIdentityFromId(userContextId);
-    let browser = tab.linkedBrowser;
-
-    if (browser) {
-      if (userContextId) {
-        browser.setAttribute("usercontextid", userContextId);
-      } else {
-        browser.removeAttribute("usercontextid");
-      }
-    }
-
     if (identity && this._canShowUI) {
       tab.style.setProperty("--usercontext-tab-color",
                             ContextualIdentityService.getColorCode(identity.color));

@@ -12,6 +12,8 @@ const Ci = Components.interfaces;
 Cu.import("resource://gre/modules/Services.jsm", this);
 Cu.import("resource://gre/modules/XPCOMUtils.jsm", this);
 
+XPCOMUtils.defineLazyModuleGetter(this, "TabState",
+  "resource:///modules/sessionstore/TabState.jsm");
 XPCOMUtils.defineLazyModuleGetter(this, "Utils",
   "resource://gre/modules/sessionstore/Utils.jsm");
 XPCOMUtils.defineLazyModuleGetter(this, "PrivacyLevel",
@@ -34,6 +36,39 @@ this.SessionCookies = Object.freeze({
 
   restore(cookies) {
     SessionCookiesInternal.restore(cookies);
+  },
+
+  removeFromWindows(windows, subject, action) {
+    let removed;
+    if (action == "deleted") {
+      removed = [subject.QueryInterface(Ci.nsICookie2)];
+    } else if (action == "batch-deleted") {
+      removed = [];
+      for (let i = 0; i < subject.length; i++) {
+        removed.push(subject.queryElementAt(i, Ci.nsICookie2));
+      }
+    } else if (action != "cleared") {
+      return false;
+    }
+
+    let key = cookie => JSON.stringify([
+      cookie.host, cookie.name || "", cookie.path || "",
+      ChromeUtils.originAttributesToSuffix(cookie.originAttributes || {}),
+    ]);
+    let keys = removed && new Set(removed.map(key));
+    let changed = false;
+    for (let win of windows) {
+      if (win.cookies) {
+        let kept = keys ? win.cookies.filter(cookie => !keys.has(key(cookie))) : [];
+        changed = changed || kept.length != win.cookies.length;
+        if (kept.length) {
+          win.cookies = kept;
+        } else {
+          delete win.cookies;
+        }
+      }
+    }
+    return changed || !removed || removed.some(cookie => cookie.isSession);
   }
 });
 
@@ -59,27 +94,28 @@ var SessionCookiesInternal = {
     this._ensureInitialized();
 
     for (let window of windows) {
-      let cookies = [];
+      let cookies = new Set();
 
       // Collect all hosts for the current window.
       let hosts = this.getHostsForWindow(window, true);
 
-      for (let host of Object.keys(hosts)) {
-        let isPinned = hosts[host];
-
-        for (let cookie of CookieStore.getCookiesForHost(host)) {
-          // _getCookiesForHost() will only return hosts with the right privacy
-          // rules, so there is no need to do anything special with this call
-          // to PrivacyLevel.canSave().
-          if (PrivacyLevel.canSave({isHttps: cookie.secure, isPinned: isPinned})) {
-            cookies.push(cookie);
+      for (let [userContextId, contextHosts] of hosts) {
+        for (let host of Object.keys(contextHosts)) {
+          let isPinned = contextHosts[host];
+          for (let cookie of CookieStore.getCookiesForHost(host)) {
+            let attrs = cookie.originAttributes || {};
+            if ((attrs.userContextId || 0) == userContextId &&
+                !attrs.privateBrowsingId &&
+                PrivacyLevel.canSave({isHttps: cookie.secure, isPinned: isPinned})) {
+              cookies.add(cookie);
+            }
           }
         }
       }
 
       // Don't include/keep empty cookie sections.
-      if (cookies.length) {
-        window.cookies = cookies;
+      if (cookies.size) {
+        window.cookies = Array.from(cookies);
       } else if ("cookies" in window) {
         delete window.cookies;
       }
@@ -94,17 +130,24 @@ var SessionCookiesInternal = {
    *        A window state object containing tabs with history entries.
    * @param checkPrivacy (bool)
    *        Whether to check the privacy level for each host.
-   * @return {object} A map of hosts for a given window state object. The keys
-   *                  will be hosts, the values are boolean and determine
+   * @return {Map} Hosts grouped by userContextId. The host values determine
    *                  whether we will use the deferred privacy level when
    *                  checking how much data to save on quitting.
    */
   getHostsForWindow: function (window, checkPrivacy = false) {
-    let hosts = {};
+    let hosts = new Map();
 
-    for (let tab of window.tabs) {
+    let tabs = window.tabs.concat((window._closedTabs || []).map(tab => tab.state));
+    for (let tab of tabs) {
+      let userContextId = TabState.getUserContextId(tab);
+      if (userContextId === null || tab.isPrivate) {
+        continue;
+      }
+      if (!hosts.has(userContextId)) {
+        hosts.set(userContextId, Object.create(null));
+      }
       for (let entry of tab.entries) {
-        this._extractHostsFromEntry(entry, hosts, checkPrivacy, tab.pinned);
+        this._extractHostsFromEntry(entry, hosts.get(userContextId), checkPrivacy, tab.pinned);
       }
     }
 
@@ -117,16 +160,20 @@ var SessionCookiesInternal = {
   restore(cookies) {
 
     for (let cookie of cookies) {
+      let attrs = cookie.originAttributes || {};
+      if (attrs.privateBrowsingId) {
+        continue;
+      }
       let expiry = "expiry" in cookie ? cookie.expiry : MAX_EXPIRY;
       let cookieObj = {
         host: cookie.host,
         path: cookie.path || "",
         name: cookie.name || ""
       };
-      if (!Services.cookies.cookieExists(cookieObj, cookie.originAttributes || {})) {
+      if (!Services.cookies.cookieExists(cookieObj, attrs)) {
         Services.cookies.add(cookie.host, cookie.path || "", cookie.name || "",
                              cookie.value, !!cookie.secure, !!cookie.httponly,
-                             /* isSession = */ true, expiry, cookie.originAttributes || {});
+                             /* isSession = */ true, expiry, attrs);
       }
     }
   },
@@ -198,10 +245,10 @@ var SessionCookiesInternal = {
         let uri = Utils.makeURI(entry.url);
         host = uri.host;
         scheme = uri.scheme;
-        this._extractHostsFromHostScheme(host, scheme, hosts, checkPrivacy, isPinned);
       }
       catch (ex) { }
     }
+    this._extractHostsFromHostScheme(host, scheme, hosts, checkPrivacy, isPinned);
 
     if (entry.children) {
       for (let child of entry.children) {

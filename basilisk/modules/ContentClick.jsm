@@ -78,6 +78,7 @@ var ContentClick = {
     // Todo(903022): code for where == save
 
     let params = {
+      currentBrowser: browser,
       charset: browser.characterSet,
       referrerURI: browser.documentURI,
       referrerPolicy: json.referrerPolicy,
