@@ -893,7 +893,7 @@ addEventListener("DOMContentLoaded", function onDCL() {
 
 var gBrowserInit = {
   delayedStartupFinished: false,
-  _tabPrefs: ["browser.tabs.belowNavigation", "browser.tabs.rectangular"],
+  _chromePrefs: ["browser.tabs.belowNavigation", "browser.tabs.rectangular", "browser.ui.animate"],
 
   observe(subject, topic, pref) {
     if (pref == "browser.tabs.belowNavigation") {
@@ -903,11 +903,37 @@ var gBrowserInit = {
     } else if (pref == "browser.tabs.rectangular") {
       document.documentElement.toggleAttribute("rectangulartabs",
                                                Services.prefs.getBoolPref(pref));
+    } else if (pref == "browser.ui.animate") {
+      let animate = Services.prefs.getBoolPref(pref);
+      document.documentElement.toggleAttribute("reducechromemotion", !animate);
+      if (animate) {
+        window.removeEventListener("popupshowing", this._skipPanelAnimation, true);
+      } else {
+        window.addEventListener("popupshowing", this._skipPanelAnimation, true);
+      }
     }
   },
 
+  _skipPanelAnimation(event) {
+    let panel = event.originalTarget;
+    if (panel.ownerDocument != document || panel.localName != "panel" ||
+        panel.getAttribute("type") != "arrow" || panel.getAttribute("animate") == "false") {
+      return;
+    }
+
+    panel.setAttribute("animate", "false");
+    panel.addEventListener("popuphidden", function restore(hiddenEvent) {
+      if (hiddenEvent.originalTarget == panel) {
+        panel.removeEventListener("popuphidden", restore);
+        if (panel.getAttribute("animate") == "false") {
+          panel.removeAttribute("animate");
+        }
+      }
+    });
+  },
+
   onLoad: function() {
-    for (let pref of this._tabPrefs) {
+    for (let pref of this._chromePrefs) {
       Services.prefs.addObserver(pref, this, false);
       this.observe(null, "nsPref:changed", pref);
     }
@@ -1354,9 +1380,10 @@ var gBrowserInit = {
     // First clean up services initialized in gBrowserInit.onLoad (or those whose
     // uninit methods don't depend on the services having been initialized).
 
-    for (let pref of this._tabPrefs) {
+    for (let pref of this._chromePrefs) {
       Services.prefs.removeObserver(pref, this);
     }
+    window.removeEventListener("popupshowing", this._skipPanelAnimation, true);
     CombinedStopReload.uninit();
     gContextualIdentity.uninit();
 

@@ -241,6 +241,11 @@
         <parameter name="aHeight"/>
         <body><![CDATA[
           let container = this._viewContainer;
+          if (document.documentElement.hasAttribute("reducechromemotion")) {
+            this._transitioning = false;
+            container.style.height = `${aHeight}px`;
+            return;
+          }
           this._transitioning = true;
 
           let onTransitionEnd = () => {

@@ -75,6 +75,9 @@
     <preference id="browser.link.open_newwindow"
                 name="browser.link.open_newwindow"
                 type="int"/>
+    <preference id="browser.ui.animate"
+                name="browser.ui.animate"
+                type="bool"/>
     <preference id="browser.tabs.belowNavigation"
                 name="browser.tabs.belowNavigation"
                 type="bool"/>
@@ -243,6 +246,9 @@
     </hbox>
   </radiogroup>
 </groupbox>
+
+<checkbox data-category="paneGeneral" hidden="true"
+          label="&animateBrowserInterface.label;" preference="browser.ui.animate"/>
 
 <!-- Tab preferences -->
 <groupbox data-category="paneGeneral"

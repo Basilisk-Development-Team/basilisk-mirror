@@ -214,7 +214,7 @@ this.DownloadsCommon = {
    * when a download event is triggered.
    */
   get animateNotifications() {
-    return PrefObserver.animateNotifications;
+    return Services.prefs.getBoolPref("browser.ui.animate") && PrefObserver.animateNotifications;
   },
 
   /**

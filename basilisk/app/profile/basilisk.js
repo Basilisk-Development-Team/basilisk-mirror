@@ -238,6 +238,7 @@ pref("browser.confirmOnQuit", false);
 #endif
 pref("browser.fullscreen.autohide", true);
 pref("browser.fullscreen.animate", true);
+pref("browser.ui.animate", true);
 pref("browser.overlink-delay", 80);
 
 #ifdef UNIX_BUT_NOT_MAC

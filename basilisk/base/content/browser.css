@@ -1257,3 +1257,12 @@ toolbarpaletteitem[place="palette"][hidden] {
   margin-bottom: 0;
   padding-top: 0;
 }
+
+
+:root[reducechromemotion] {
+  --panelui-subview-transition-duration: 0s;
+}
+
+:root[reducechromemotion] #BMB_bookmarksPopup {
+  transition: none;
+}
