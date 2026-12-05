@@ -75,6 +75,9 @@
     <preference id="browser.link.open_newwindow"
                 name="browser.link.open_newwindow"
                 type="int"/>
+    <preference id="browser.tabs.belowNavigation"
+                name="browser.tabs.belowNavigation"
+                type="bool"/>
     <preference id="browser.tabs.loadInBackground"
                 name="browser.tabs.loadInBackground"
                 type="bool"
@@ -242,6 +245,9 @@
 <groupbox data-category="paneGeneral"
           hidden="true" align="start">
     <caption><label>&tabsGroup.label;</label></caption>
+
+    <checkbox label="&tabsBelowNavigation.label;"
+              preference="browser.tabs.belowNavigation"/>
 
     <checkbox id="ctrlTabRecentlyUsedOrder" label="&ctrlTabRecentlyUsedOrder.label;"
               accesskey="&ctrlTabRecentlyUsedOrder.accesskey;"

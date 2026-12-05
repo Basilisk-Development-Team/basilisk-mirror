@@ -894,7 +894,17 @@ addEventListener("DOMContentLoaded", function onDCL() {
 var gBrowserInit = {
   delayedStartupFinished: false,
 
+  observe(subject, topic, pref) {
+    if (pref == "browser.tabs.belowNavigation") {
+      let below = Services.prefs.getBoolPref(pref);
+      document.documentElement.toggleAttribute("tabsbelowtoolbar", below);
+      TabsInTitlebar.allowedBy("tabs-below-navigation", !below);
+    }
+  },
+
   onLoad: function() {
+    Services.prefs.addObserver("browser.tabs.belowNavigation", this, false);
+    this.observe(null, "nsPref:changed", "browser.tabs.belowNavigation");
     gBrowser.addEventListener("DOMUpdatePageReport", gPopupBlockerObserver, false);
 
     Services.obs.addObserver(gPluginHandler.NPAPIPluginCrashed, "plugin-crashed", false);
@@ -1338,6 +1348,7 @@ var gBrowserInit = {
     // First clean up services initialized in gBrowserInit.onLoad (or those whose
     // uninit methods don't depend on the services having been initialized).
 
+    Services.prefs.removeObserver("browser.tabs.belowNavigation", this);
     CombinedStopReload.uninit();
     gContextualIdentity.uninit();
 

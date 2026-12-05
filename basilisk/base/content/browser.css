@@ -1214,3 +1214,20 @@ toolbarpaletteitem[place="palette"][hidden] {
   opacity: 0.65;
   -moz-window-shadow: none;
 }
+
+
+/* Keep the toolbars in their existing CustomizableUI areas. */
+#main-window[tabsbelowtoolbar] #navigator-toolbox > #toolbar-menubar,
+#main-window[tabsbelowtoolbar] #navigator-toolbox > #nav-bar {
+  -moz-box-ordinal-group: 0;
+}
+
+#main-window[tabsbelowtoolbar] #navigator-toolbox > #nav-bar {
+  /* The stock themes normally overlap the tab strip above this toolbar. */
+  margin-top: 0 !important;
+}
+
+#main-window[tabsbelowtoolbar] #navigator-toolbox > #TabsToolbar {
+  margin-bottom: 0;
+  padding-top: 0;
+}
