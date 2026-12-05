@@ -844,22 +844,23 @@
                        onclick="BrowserGoHome(event);"
                        cui-areatype="toolbar"
                        aboutHomeOverrideTooltip="&abouthome.pageTitle;"/>
+        <toolbaritem id="PanelUI-button"
+                     class="chromeclass-toolbar-additional"
+                     title="&appmenu.tooltip;"
+                     removable="true"
+                     overflows="false">
+          <toolbarbutton id="PanelUI-menu-button"
+                         class="toolbarbutton-1 badged-button"
+                         consumeanchor="PanelUI-button"
+                         label="&brandShortName;"
+                         tooltiptext="&appmenu.tooltip;"/>
+        </toolbaritem>
       </hbox>
 
       <toolbarbutton id="nav-bar-overflow-button"
                      class="toolbarbutton-1 chromeclass-toolbar-additional overflow-button"
                      skipintoolbarset="true"
                      tooltiptext="&navbarOverflow.label;"/>
-
-      <toolbaritem id="PanelUI-button"
-                   class="chromeclass-toolbar-additional"
-                   removable="false">
-        <toolbarbutton id="PanelUI-menu-button"
-                       class="toolbarbutton-1 badged-button"
-                       consumeanchor="PanelUI-button"
-                       label="&brandShortName;"
-                       tooltiptext="&appmenu.tooltip;"/>
-      </toolbaritem>
 
       <hbox id="window-controls" hidden="true" pack="end" skipintoolbarset="true"
             ordinal="1000">

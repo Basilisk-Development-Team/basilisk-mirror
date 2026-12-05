@@ -54,7 +54,7 @@ const kSubviewEvents = [
  * The current version. We can use this to auto-add new default widgets as necessary.
  * (would be const but isn't because of testing purposes)
  */
-var kVersion = 6;
+var kVersion = 7;
 
 /**
  * Buttons removed from built-ins by version they were removed. kVersion must be
@@ -220,6 +220,7 @@ var CustomizableUIInternal = {
       "bookmarks-menu-button",
       "downloads-button",
       "home-button",
+      "PanelUI-button",
     ];
 
     this.registerArea(CustomizableUI.AREA_NAVBAR, {
@@ -340,6 +341,15 @@ var CustomizableUIInternal = {
 
     if (currentVersion < 4) {
       CustomizableUI.removeWidgetFromArea("loop-button-throttled");
+    }
+
+    // The menu button used to be outside the saved toolbar placements.
+    if (currentVersion < 7 && gSavedState.placements) {
+      let navBar = gSavedState.placements[CustomizableUI.AREA_NAVBAR];
+      if (navBar && !navBar.includes("PanelUI-button")) {
+        navBar.push("PanelUI-button");
+        gDirty = true;
+      }
     }
   },
 
@@ -2637,6 +2647,9 @@ var CustomizableUIInternal = {
   },
 
   canWidgetMoveToArea: function(aWidgetId, aArea) {
+    if (aWidgetId == "PanelUI-button" && aArea == CustomizableUI.AREA_PANEL) {
+      return false;
+    }
     let placement = this.getPlacementOfWidget(aWidgetId);
     if (placement && placement.area != aArea) {
       // Special widgets can't move to the menu panel.

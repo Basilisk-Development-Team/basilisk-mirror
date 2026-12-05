@@ -243,6 +243,13 @@
   padding: 4px;
 }
 
+#nav-bar-customization-target > #PanelUI-button:last-child {
+  /* Offset the customization target's padding at the original position. */
+  margin-block: -4px;
+  margin-inline-start: 6px;
+  margin-inline-end: -4px;
+}
+
 #PersonalToolbar {
   padding: 0 4px 4px;
 }
