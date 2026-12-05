@@ -933,6 +933,15 @@ var gBrowserInit = {
   },
 
   onLoad: function() {
+#ifdef MOZ_WIDGET_GTK
+    // Older profiles may have saved a hidden menu bar while relying on the
+    // previous GTK default to reveal it with Alt.
+    if (document.getElementById("toolbar-menubar").getAttribute("autohide") == "true" &&
+        !Services.prefs.prefHasUserValue("ui.key.menuAccessKeyFocuses")) {
+      Services.prefs.setBoolPref("ui.key.menuAccessKeyFocuses", true);
+    }
+#endif
+
     for (let pref of this._chromePrefs) {
       Services.prefs.addObserver(pref, this, false);
       this.observe(null, "nsPref:changed", pref);

@@ -238,7 +238,11 @@ var CustomizableUIInternal = {
       defaultPlacements: [
         "menubar-items",
       ],
+#ifdef MOZ_WIDGET_GTK
+      defaultCollapsed: false,
+#else
       defaultCollapsed: true,
+#endif
     }, true);
 #endif
 

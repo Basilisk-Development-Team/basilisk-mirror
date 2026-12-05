@@ -1215,11 +1215,6 @@ pref("browser.uiCustomization.debug", false);
 // CustomizableUI state of the browser's user interface
 pref("browser.uiCustomization.state", "");
 
-// On GTK, we now default to showing the menubar only when alt is pressed:
-#ifdef MOZ_WIDGET_GTK
-pref("ui.key.menuAccessKeyFocuses", true);
-#endif
-
 // On MacOS 10.6 and earlier, enable the window resize grip
 #ifdef XP_MACOSX
 pref("ui.mouse.resize_grip", true);
