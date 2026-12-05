@@ -75,6 +75,9 @@
     <preference id="browser.link.open_newwindow"
                 name="browser.link.open_newwindow"
                 type="int"/>
+    <preference id="browser.urlbar.showReloadStop"
+                name="browser.urlbar.showReloadStop"
+                type="bool"/>
     <preference id="browser.ui.animate"
                 name="browser.ui.animate"
                 type="bool"/>
@@ -249,6 +252,9 @@
 
 <checkbox data-category="paneGeneral" hidden="true"
           label="&animateBrowserInterface.label;" preference="browser.ui.animate"/>
+
+<checkbox data-category="paneGeneral" hidden="true"
+          label="&showReloadStopInAddressBar.label;" preference="browser.urlbar.showReloadStop"/>
 
 <!-- Tab preferences -->
 <groupbox data-category="paneGeneral"

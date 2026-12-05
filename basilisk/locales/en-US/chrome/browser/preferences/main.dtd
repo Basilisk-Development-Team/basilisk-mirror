@@ -44,3 +44,4 @@
 
 <!ENTITY e10sEnabled.label                "Enable multi-process &brandShortName;">
 <!ENTITY animateBrowserInterface.label "Animate the browser interface">
+<!ENTITY showReloadStopInAddressBar.label "Show Reload and Stop in the address bar">

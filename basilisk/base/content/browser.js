@@ -4275,6 +4275,8 @@ var LinkTargetDisplay = {
 };
 
 var CombinedStopReload = {
+  _prefName: "browser.urlbar.showReloadStop",
+
   init: function () {
     if (this._initialized)
       return;
@@ -4289,6 +4291,7 @@ var CombinedStopReload = {
     this.reload = reload;
     this.stop = stop;
     CustomizableUI.addListener(this);
+    Services.prefs.addObserver(this._prefName, this, false);
     this.updatePlacement();
   },
 
@@ -4298,6 +4301,7 @@ var CombinedStopReload = {
 
     this._cancelTransition();
     CustomizableUI.removeListener(this);
+    Services.prefs.removeObserver(this._prefName, this);
     this._initialized = false;
     this.stop.removeEventListener("click", this, false);
     this.reload = null;
@@ -4317,9 +4321,14 @@ var CombinedStopReload = {
     }
   },
 
+  observe() {
+    this.updatePlacement();
+  },
+
   updatePlacement() {
-    this.reload.hidden = !!CustomizableUI.getPlacementOfWidget("reload-button");
-    this.stop.hidden = !!CustomizableUI.getPlacementOfWidget("stop-button");
+    let showInline = Services.prefs.getBoolPref(this._prefName);
+    this.reload.hidden = !showInline || !!CustomizableUI.getPlacementOfWidget("reload-button");
+    this.stop.hidden = !showInline || !!CustomizableUI.getPlacementOfWidget("stop-button");
     if (XULBrowserWindow.stopCommand.getAttribute("disabled") == "true") {
       this.switchToReload(false);
     } else {
