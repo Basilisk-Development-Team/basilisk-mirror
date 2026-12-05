@@ -408,6 +408,32 @@ toolbar:not(#TabsToolbar) > #personal-bookmarks {
   visibility: collapse;
 }
 
+/* Match the address bar artwork without its endcap padding or separator. */
+#reload-button,
+#stop-button {
+  list-style-image: url("chrome://browser/skin/reload-stop-go.png");
+}
+
+#reload-button { -moz-image-region: rect(0, 14px, 14px, 0); }
+#stop-button { -moz-image-region: rect(0, 28px, 14px, 14px); }
+
+#reload-button:-moz-locale-dir(rtl) > .toolbarbutton-icon {
+  transform: scaleX(-1);
+}
+
+@media (min-resolution: 2dppx) {
+  #reload-button,
+  #stop-button {
+    list-style-image: url("chrome://browser/skin/reload-stop-go@2x.png");
+  }
+  #reload-button { -moz-image-region: rect(0, 28px, 28px, 0); }
+  #stop-button { -moz-image-region: rect(0, 56px, 28px, 28px); }
+  #reload-button > .toolbarbutton-icon,
+  #stop-button > .toolbarbutton-icon {
+    width: 14px;
+  }
+}
+
 #PanelUI-feeds > .feed-toolbarbutton:-moz-locale-dir(rtl) {
   direction: rtl;
 }

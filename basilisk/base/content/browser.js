@@ -4250,11 +4250,11 @@ var CombinedStopReload = {
       return;
 
     this._initialized = true;
-    if (XULBrowserWindow.stopCommand.getAttribute("disabled") != "true")
-      reload.setAttribute("displaystop", "true");
     stop.addEventListener("click", this, false);
     this.reload = reload;
     this.stop = stop;
+    CustomizableUI.addListener(this);
+    this.updatePlacement();
   },
 
   uninit: function () {
@@ -4262,10 +4262,34 @@ var CombinedStopReload = {
       return;
 
     this._cancelTransition();
+    CustomizableUI.removeListener(this);
     this._initialized = false;
     this.stop.removeEventListener("click", this, false);
     this.reload = null;
     this.stop = null;
+  },
+
+  onWidgetAfterDOMChange(node) {
+    if (node.ownerGlobal == window &&
+        (node.id == "reload-button" || node.id == "stop-button")) {
+      this.updatePlacement();
+    }
+  },
+
+  onAreaReset(area, container) {
+    if (container.ownerGlobal == window) {
+      this.updatePlacement();
+    }
+  },
+
+  updatePlacement() {
+    this.reload.hidden = !!CustomizableUI.getPlacementOfWidget("reload-button");
+    this.stop.hidden = !!CustomizableUI.getPlacementOfWidget("stop-button");
+    if (XULBrowserWindow.stopCommand.getAttribute("disabled") == "true") {
+      this.switchToReload(false);
+    } else {
+      this.switchToStop();
+    }
   },
 
   handleEvent: function (event) {
@@ -4280,7 +4304,7 @@ var CombinedStopReload = {
       return;
 
     this._cancelTransition();
-    this.reload.setAttribute("displaystop", "true");
+    this.reload.toggleAttribute("displaystop", !this.stop.hidden);
   },
 
   switchToReload: function (aDelay) {
@@ -4289,7 +4313,7 @@ var CombinedStopReload = {
 
     this.reload.removeAttribute("displaystop");
 
-    if (!aDelay || this._stopClicked) {
+    if (!aDelay || this.stop.hidden || this._stopClicked) {
       this._stopClicked = false;
       this._cancelTransition();
       this.reload.disabled = XULBrowserWindow.reloadCommand
