@@ -469,6 +469,40 @@
   background-size: 100% 100%;
 }
 
+/* Paint the visible footprint of the inline New Tab button. Its box still
+ * overlaps the adjacent tabs to preserve the stock layout and hit area. */
+:root[rectangulartabs] #TabsToolbar {
+  --new-tab-hover-fill: rgba(0, 0, 0, .10);
+  --new-tab-active-fill: rgba(0, 0, 0, .19);
+}
+
+:root[rectangulartabs] #TabsToolbar[brighttext] {
+  --new-tab-hover-fill: rgba(255, 255, 255, .16);
+  --new-tab-active-fill: rgba(255, 255, 255, .28);
+}
+
+:root[rectangulartabs] #TabsToolbar > #new-tab-button {
+  border-radius: 0;
+}
+
+:root[rectangulartabs] .tabs-newtab-button:hover,
+:root[rectangulartabs] #TabsToolbar > #new-tab-button:hover {
+  /* The macOS toolbar button hover rule also uses !important. */
+  background-image: linear-gradient(var(--new-tab-hover-fill),
+                                    var(--new-tab-hover-fill)) !important;
+}
+
+:root[rectangulartabs] .tabs-newtab-button:hover:active,
+:root[rectangulartabs] #TabsToolbar > #new-tab-button:hover:active {
+  background-image: linear-gradient(var(--new-tab-active-fill),
+                                    var(--new-tab-active-fill)) !important;
+}
+
+:root[rectangulartabs] .tabs-newtab-button:hover {
+  background-position: center bottom;
+  background-size: calc(100% - @tabCurveWidth@) 100%;
+}
+
 /* Tab pointer-events */
 .tabbrowser-tab {
   pointer-events: none;
