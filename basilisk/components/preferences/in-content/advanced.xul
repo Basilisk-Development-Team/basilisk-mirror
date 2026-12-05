@@ -226,6 +226,16 @@
                   accesskey="&enableDNSPrefetch.accesskey;"
                   preference="network.dns.prefetch"/>
       </groupbox>
+
+      <groupbox id="userAgentGroup">
+        <caption><label>&userAgentGroup.label;</label></caption>
+        <hbox align="center">
+          <description flex="1" control="userAgentOverridesButton">&userAgentOverrides.description;</description>
+          <button id="userAgentOverridesButton"
+                  label="&userAgentOverrides.label;"
+                  accesskey="&userAgentOverrides.accesskey;"/>
+        </hbox>
+      </groupbox>
     </tabpanel>
 
     <!-- Cache -->

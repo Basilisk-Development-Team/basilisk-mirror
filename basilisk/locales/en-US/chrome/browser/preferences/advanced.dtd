@@ -50,6 +50,11 @@
 <!ENTITY enableDNSPrefetch.label         "Prefetch DNS lookups">
 <!ENTITY enableDNSPrefetch.accesskey     "P">
 
+<!ENTITY userAgentGroup.label            "User Agent">
+<!ENTITY userAgentOverrides.description  "Choose the user agent that &brandShortName; reports to specific sites">
+<!ENTITY userAgentOverrides.label        "Manage Overrides…">
+<!ENTITY userAgentOverrides.accesskey    "M">
+
 <!ENTITY cacheTab.label                  "Cache">
 
 <!ENTITY httpCache.label                 "Cached Web Content">

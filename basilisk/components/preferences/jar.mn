@@ -25,3 +25,5 @@ browser.jar:
     content/browser/preferences/sanitize.js
     content/browser/preferences/selectBookmark.xul
     content/browser/preferences/selectBookmark.js
+    content/browser/preferences/userAgentOverrides.xul
+    content/browser/preferences/userAgentOverrides.js
