@@ -42,7 +42,11 @@ const PanelUI = {
       let id = v;
       this.__defineGetter__(getKey, function() {
         delete this[getKey];
-        return this[getKey] = document.getElementById(id);
+        let element = document.getElementById(id);
+        if (!element && getKey == "menuButton") {
+          element = gNavToolbox.palette.querySelector("#" + id);
+        }
+        return this[getKey] = element;
       });
     }
 
@@ -145,7 +149,8 @@ const PanelUI = {
         let anchor;
         if (!aEvent ||
             aEvent.type == "command") {
-          anchor = this.menuButton;
+          anchor = document.documentElement.contains(this.menuButton) && CustomizableUI.getPlacementOfWidget("PanelUI-button")
+            ? this.menuButton : document.getElementById("nav-bar");
         } else {
           anchor = aEvent.target;
         }

@@ -50,6 +50,8 @@ var gAdvancedPane = {
 
     setEventListener("connectionSettings", "command",
                      gAdvancedPane.showConnections);
+    setEventListener("userAgentOverridesButton", "command",
+                     gAdvancedPane.showUserAgentOverrides);
     setEventListener("clearCacheButton", "command",
                      gAdvancedPane.clearCache);
     setEventListener("clearOfflineAppCacheButton", "command",
@@ -261,6 +263,11 @@ var gAdvancedPane = {
   showConnections: function ()
   {
     gSubDialog.open("chrome://browser/content/preferences/connection.xul");
+  },
+
+  showUserAgentOverrides()
+  {
+    gSubDialog.open("chrome://browser/content/preferences/userAgentOverrides.xul");
   },
 
   // Retrieves the amount of space currently used by disk cache

@@ -35,7 +35,7 @@
   border-image-slice: 1;
 }
 
-#nav-bar[brighttext] > #PanelUI-button {
+#nav-bar[brighttext] #PanelUI-button {
   border-image-source: linear-gradient(transparent, rgba(100%,100%,100%,.2) 20%, rgba(100%,100%,100%,.2) 80%, transparent);
 }
 

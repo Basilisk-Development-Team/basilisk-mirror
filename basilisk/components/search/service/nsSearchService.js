@@ -95,8 +95,8 @@ const LAZY_SERIALIZE_DELAY = 100;
 const CACHE_INVALIDATION_DELAY = 1000;
 
 // Current cache version. This should be incremented if the format of the cache
-// file is modified.
-const CACHE_VERSION = 1;
+// file is modified or bundled engine changes require a refresh.
+const CACHE_VERSION = 2;
 
 const CACHE_FILENAME = "search.json.mozlz4";
 

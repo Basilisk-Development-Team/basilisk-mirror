@@ -21,6 +21,7 @@
   locale/browser/browser.properties                             (%chrome/browser/browser.properties)
   locale/browser/customizableui/customizableWidgets.properties  (%chrome/browser/customizableui/customizableWidgets.properties)
   locale/browser/containers.properties                          (%chrome/browser/containers.properties)
+  locale/browser/gopher.properties                              (%chrome/browser/gopher.properties)
   locale/browser/lightweightThemes.properties                   (%chrome/browser/lightweightThemes.properties)
   locale/browser/newTab.dtd                                     (%chrome/browser/newTab.dtd)
   locale/browser/newTab.properties                              (%chrome/browser/newTab.properties)
@@ -67,6 +68,7 @@
   locale/browser/preferences/preferences.properties             (%chrome/browser/preferences/preferences.properties)
   locale/browser/preferences/privacy.dtd                        (%chrome/browser/preferences/privacy.dtd)
   locale/browser/preferences/security.dtd                       (%chrome/browser/preferences/security.dtd)
+  locale/browser/preferences/userAgentOverrides.dtd             (%chrome/browser/preferences/userAgentOverrides.dtd)
 #ifdef MOZ_SERVICES_SYNC
   locale/browser/preferences/sync.dtd                           (%chrome/browser/preferences/sync.dtd)
 #endif
@@ -90,7 +92,7 @@
   locale/browser-region/region.properties                       (%chrome/browser-region/region.properties)
 # the following files are browser-specific overrides
   locale/browser/netError.dtd                                   (%chrome/overrides/netError.dtd)
-  locale/browser/appstrings.properties                          (%chrome/overrides/appstrings.properties)
+* locale/browser/appstrings.properties                          (%chrome/overrides/appstrings.properties)
   locale/browser/downloads/settingsChange.dtd                   (%chrome/overrides/settingsChange.dtd)
 % override chrome://global/locale/netError.dtd chrome://browser/locale/netError.dtd
 % override chrome://global/locale/appstrings.properties chrome://browser/locale/appstrings.properties

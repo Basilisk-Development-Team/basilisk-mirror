@@ -230,8 +230,16 @@ pref("browser.warnOnQuit", true);
 // browser.showQuitWarning specifically controls the quit warning dialog. We
 // might still show the window closing dialog with showQuitWarning == false.
 pref("browser.showQuitWarning", false);
+// Confirm explicit Quit requests even when the save-and-quit dialog does not apply.
+#ifdef XP_MACOSX
+pref("browser.confirmOnQuit", true);
+#else
+pref("browser.confirmOnQuit", false);
+#endif
 pref("browser.fullscreen.autohide", true);
 pref("browser.fullscreen.animate", true);
+pref("browser.ui.animate", true);
+pref("browser.urlbar.showReloadStop", true);
 pref("browser.overlink-delay", 80);
 
 #ifdef UNIX_BUT_NOT_MAC
@@ -404,6 +412,8 @@ pref("browser.tabs.loadDivertedInBackground", false);
 pref("browser.tabs.loadBookmarksInBackground", false);
 pref("browser.tabs.tabClipWidth", 140);
 pref("browser.tabs.animate", true);
+pref("browser.tabs.belowNavigation", false);
+pref("browser.tabs.rectangular", false);
 #ifdef UNIX_BUT_NOT_MAC
 pref("browser.tabs.drawInTitlebar", false);
 #else
@@ -485,7 +495,7 @@ pref("dom.enable_performance_observer", true);
 // This pref controls whether getAnimations is enabled or not.
 // We enable it by default, unlike UXP and Pale Moon because several sites are
 // beginning to expect this to be present.
-pref("dom.animations-api.getAnimations", true);
+pref("dom.animations-api.getAnimations.enabled", true);
 
 // Controls Whether <dialog> element support is enabled or not.
 // GitHub is broken without this enabled so we set this to true.
@@ -545,6 +555,9 @@ pref("privacy.userContext.ui.enabled",      false);
 // Default disabled for PBM users to avoid a possible source of disk leaks.
 pref("privacy.exposeContentTitleInWindow", true);
 pref("privacy.exposeContentTitleInWindow.pbm", false);
+
+pref("network.gopher.enabled", true);
+pref("network.gopher.stripTextTerminator", true);
 
 pref("network.proxy.share_proxy_settings",  false); // use the same proxy settings for all protocols
 
@@ -1201,11 +1214,6 @@ pref("browser.uiCustomization.debug", false);
 
 // CustomizableUI state of the browser's user interface
 pref("browser.uiCustomization.state", "");
-
-// On GTK, we now default to showing the menubar only when alt is pressed:
-#ifdef MOZ_WIDGET_GTK
-pref("ui.key.menuAccessKeyFocuses", true);
-#endif
 
 // On MacOS 10.6 and earlier, enable the window resize grip
 #ifdef XP_MACOSX

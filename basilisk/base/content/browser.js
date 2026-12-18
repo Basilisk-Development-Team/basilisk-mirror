@@ -893,8 +893,59 @@ addEventListener("DOMContentLoaded", function onDCL() {
 
 var gBrowserInit = {
   delayedStartupFinished: false,
+  _chromePrefs: ["browser.tabs.belowNavigation", "browser.tabs.rectangular", "browser.ui.animate"],
+
+  observe(subject, topic, pref) {
+    if (pref == "browser.tabs.belowNavigation") {
+      let below = Services.prefs.getBoolPref(pref);
+      document.documentElement.toggleAttribute("tabsbelowtoolbar", below);
+      TabsInTitlebar.allowedBy("tabs-below-navigation", !below);
+    } else if (pref == "browser.tabs.rectangular") {
+      document.documentElement.toggleAttribute("rectangulartabs",
+                                               Services.prefs.getBoolPref(pref));
+    } else if (pref == "browser.ui.animate") {
+      let animate = Services.prefs.getBoolPref(pref);
+      document.documentElement.toggleAttribute("reducechromemotion", !animate);
+      if (animate) {
+        window.removeEventListener("popupshowing", this._skipPanelAnimation, true);
+      } else {
+        window.addEventListener("popupshowing", this._skipPanelAnimation, true);
+      }
+    }
+  },
+
+  _skipPanelAnimation(event) {
+    let panel = event.originalTarget;
+    if (panel.ownerDocument != document || panel.localName != "panel" ||
+        panel.getAttribute("type") != "arrow" || panel.getAttribute("animate") == "false") {
+      return;
+    }
+
+    panel.setAttribute("animate", "false");
+    panel.addEventListener("popuphidden", function restore(hiddenEvent) {
+      if (hiddenEvent.originalTarget == panel) {
+        panel.removeEventListener("popuphidden", restore);
+        if (panel.getAttribute("animate") == "false") {
+          panel.removeAttribute("animate");
+        }
+      }
+    });
+  },
 
   onLoad: function() {
+#ifdef MOZ_WIDGET_GTK
+    // Older profiles may have saved a hidden menu bar while relying on the
+    // previous GTK default to reveal it with Alt.
+    if (document.getElementById("toolbar-menubar").getAttribute("autohide") == "true" &&
+        !Services.prefs.prefHasUserValue("ui.key.menuAccessKeyFocuses")) {
+      Services.prefs.setBoolPref("ui.key.menuAccessKeyFocuses", true);
+    }
+#endif
+
+    for (let pref of this._chromePrefs) {
+      Services.prefs.addObserver(pref, this, false);
+      this.observe(null, "nsPref:changed", pref);
+    }
     gBrowser.addEventListener("DOMUpdatePageReport", gPopupBlockerObserver, false);
 
     Services.obs.addObserver(gPluginHandler.NPAPIPluginCrashed, "plugin-crashed", false);
@@ -1066,6 +1117,9 @@ var gBrowserInit = {
         gBrowser.docShell;
 
         try {
+          if (tabToOpen.pinned) {
+            gBrowser.pinTab(gBrowser.selectedTab);
+          }
           gBrowser.swapBrowsersAndCloseOther(gBrowser.selectedTab, tabToOpen);
         } catch (e) {
           Cu.reportError(e);
@@ -1077,7 +1131,12 @@ var gBrowserInit = {
       //                 [5]: referrerPolicy (int)
       //                 [6]: originPrincipal (nsIPrincipal)
       //                 [7]: triggeringPrincipal (nsIPrincipal)
+      //                 [8]: userContextId (number)
       else if (window.arguments.length >= 3) {
+        let context = window.arguments[8];
+        if (typeof context == "number" && context) {
+          gBrowser.setBrowserUserContextId(gBrowser.selectedBrowser, context);
+        }
         let referrerURI = window.arguments[2];
         if (typeof(referrerURI) == "string") {
           try {
@@ -1338,6 +1397,10 @@ var gBrowserInit = {
     // First clean up services initialized in gBrowserInit.onLoad (or those whose
     // uninit methods don't depend on the services having been initialized).
 
+    for (let pref of this._chromePrefs) {
+      Services.prefs.removeObserver(pref, this);
+    }
+    window.removeEventListener("popupshowing", this._skipPanelAnimation, true);
     CombinedStopReload.uninit();
     gContextualIdentity.uninit();
 
@@ -1852,7 +1915,8 @@ function onNewTabButtonMenuShowing(event) {
 function openNewUserContextTab(event) {
   let target = event && event.target;
   let userContextId = target ? parseInt(target.getAttribute("usercontextid"), 10) || 0 : 0;
-  if (!userContextId) {
+  if (!gContextualIdentity._canShowUI ||
+      !ContextualIdentityService.getIdentityFromId(userContextId)) {
     return;
   }
 
@@ -4229,6 +4293,8 @@ var LinkTargetDisplay = {
 };
 
 var CombinedStopReload = {
+  _prefName: "browser.urlbar.showReloadStop",
+
   init: function () {
     if (this._initialized)
       return;
@@ -4239,11 +4305,12 @@ var CombinedStopReload = {
       return;
 
     this._initialized = true;
-    if (XULBrowserWindow.stopCommand.getAttribute("disabled") != "true")
-      reload.setAttribute("displaystop", "true");
     stop.addEventListener("click", this, false);
     this.reload = reload;
     this.stop = stop;
+    CustomizableUI.addListener(this);
+    Services.prefs.addObserver(this._prefName, this, false);
+    this.updatePlacement();
   },
 
   uninit: function () {
@@ -4251,10 +4318,40 @@ var CombinedStopReload = {
       return;
 
     this._cancelTransition();
+    CustomizableUI.removeListener(this);
+    Services.prefs.removeObserver(this._prefName, this);
     this._initialized = false;
     this.stop.removeEventListener("click", this, false);
     this.reload = null;
     this.stop = null;
+  },
+
+  onWidgetAfterDOMChange(node) {
+    if (node.ownerGlobal == window &&
+        (node.id == "reload-button" || node.id == "stop-button")) {
+      this.updatePlacement();
+    }
+  },
+
+  onAreaReset(area, container) {
+    if (container.ownerGlobal == window) {
+      this.updatePlacement();
+    }
+  },
+
+  observe() {
+    this.updatePlacement();
+  },
+
+  updatePlacement() {
+    let showInline = Services.prefs.getBoolPref(this._prefName);
+    this.reload.hidden = !showInline || !!CustomizableUI.getPlacementOfWidget("reload-button");
+    this.stop.hidden = !showInline || !!CustomizableUI.getPlacementOfWidget("stop-button");
+    if (XULBrowserWindow.stopCommand.getAttribute("disabled") == "true") {
+      this.switchToReload(false);
+    } else {
+      this.switchToStop();
+    }
   },
 
   handleEvent: function (event) {
@@ -4269,7 +4366,7 @@ var CombinedStopReload = {
       return;
 
     this._cancelTransition();
-    this.reload.setAttribute("displaystop", "true");
+    this.reload.toggleAttribute("displaystop", !this.stop.hidden);
   },
 
   switchToReload: function (aDelay) {
@@ -4278,7 +4375,7 @@ var CombinedStopReload = {
 
     this.reload.removeAttribute("displaystop");
 
-    if (!aDelay || this._stopClicked) {
+    if (!aDelay || this.stop.hidden || this._stopClicked) {
       this._stopClicked = false;
       this._cancelTransition();
       this.reload.disabled = XULBrowserWindow.reloadCommand
@@ -4321,6 +4418,11 @@ var TabsProgressListener = {
     // We check isRemoteBrowser here to avoid requesting the doc CPOW
     let doc = isRemoteBrowser ? null : aWebProgress.DOMWindow.document;
 
+    if (aWebProgress.isTopLevel && aStateFlags & Ci.nsIWebProgressListener.STATE_STOP &&
+        Components.isSuccessCode(aStatus) && aBrowser.currentURI.schemeIs("gopher")) {
+      this.showGopherNavigation(aBrowser, aRequest);
+    }
+
     if (!isRemoteBrowser &&
         aStateFlags & Ci.nsIWebProgressListener.STATE_STOP &&
         Components.isSuccessCode(aStatus) &&
@@ -4339,6 +4441,35 @@ var TabsProgressListener = {
           event.target.documentElement.removeAttribute("hasBrowserHandlers");
       }, true);
     }
+  },
+
+  showGopherNavigation(aBrowser, aRequest) {
+    if (!(aRequest instanceof Ci.nsIChannel) || !(aRequest instanceof Ci.nsIPropertyBag2) ||
+        !aRequest.hasKey("gopherFile") || !aRequest.URI.equals(aBrowser.currentURI)) {
+      return;
+    }
+    let box = gBrowser.getNotificationBox(aBrowser);
+    if (box.getNotificationWithValue("gopher-navigation")) {
+      return;
+    }
+
+    let uri = aRequest.URI;
+    let strings = Services.strings.createBundle("chrome://browser/locale/gopher.properties");
+    let root = "gopher://" + uri.asciiHostPort;
+    let selector = uri.filePath.replace(/^\/(?:%[0-9a-f]{2}|.)/i, "");
+    let parent = root + "/1" + selector + "?caps=parent";
+    let buttons = [
+      {
+        label: strings.GetStringFromName("rootMenu"),
+        callback() { aBrowser.loadURI(root + "/"); }
+      },
+      {
+        label: strings.GetStringFromName("parentMenu"),
+        callback() { aBrowser.loadURI(parent); }
+      }
+    ];
+    box.appendNotification(uri.hostPort, "gopher-navigation", null,
+                           box.PRIORITY_INFO_LOW, buttons);
   },
 
   onLocationChange: function (aBrowser, aWebProgress, aRequest, aLocationURI,
@@ -4404,6 +4535,8 @@ nsBrowserAccess.prototype = {
     }
 
     let loadInBackground = gPrefService.getBoolPref("browser.tabs.loadDivertedInBackground");
+    let userContextId = aTriggeringPrincipal ?
+      aTriggeringPrincipal.originAttributes.userContextId : 0;
 
     let tab = win.gBrowser.loadOneTab(aURI ? aURI.spec : "about:blank", {
                                       triggeringPrincipal: aTriggeringPrincipal,
@@ -4413,6 +4546,7 @@ nsBrowserAccess.prototype = {
                                       inBackground: loadInBackground,
                                       forceNotRemote: aForceNotRemote,
                                       opener: aOpener,
+                                      userContextId,
                                       });
     let browser = win.gBrowser.getBrowserForTab(tab);
 
@@ -4475,7 +4609,9 @@ nsBrowserAccess.prototype = {
         }
         // Pass all params to openDialog to ensure that "url" isn't passed through
         // loadOneOrMoreURIs, which splits based on "|"
-        newWindow = openDialog(getBrowserURL(), "_blank", features, url, null, null, null);
+        let context = triggeringPrincipal ? triggeringPrincipal.originAttributes.userContextId : 0;
+        newWindow = openDialog(getBrowserURL(), "_blank", features, url, null, null, null,
+                               null, null, null, triggeringPrincipal, context);
         break;
       case Ci.nsIBrowserDOMWindow.OPEN_NEWTAB :
         // If we have an opener, that means that the caller is expecting access
@@ -4524,7 +4660,7 @@ nsBrowserAccess.prototype = {
                                         aParams.referrerPolicy,
                                         aParams.isPrivate,
                                         isExternal, false,
-                                        aParams.triggeringPrincipal);
+                                        null, aParams.triggeringPrincipal);
     if (browser)
       return browser.QueryInterface(Ci.nsIFrameLoaderOwner);
 
@@ -6067,8 +6203,6 @@ var gContextualIdentity = {
     }
     this._initialized = true;
 
-    SessionStore.persistTabAttribute("usercontextid");
-
     Services.obs.addObserver(this, "contextual-identity-added", false);
     Services.obs.addObserver(this, "contextual-identity-updated", false);
     Services.obs.addObserver(this, "contextual-identity-removed", false);
@@ -6151,16 +6285,6 @@ var gContextualIdentity = {
   updateTab(tab) {
     let userContextId = parseInt(tab.getAttribute("usercontextid"), 10) || 0;
     let identity = ContextualIdentityService.getIdentityFromId(userContextId);
-    let browser = tab.linkedBrowser;
-
-    if (browser) {
-      if (userContextId) {
-        browser.setAttribute("usercontextid", userContextId);
-      } else {
-        browser.removeAttribute("usercontextid");
-      }
-    }
-
     if (identity && this._canShowUI) {
       tab.style.setProperty("--usercontext-tab-color",
                             ContextualIdentityService.getColorCode(identity.color));

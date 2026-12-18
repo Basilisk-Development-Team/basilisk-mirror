@@ -43,7 +43,7 @@ const OBSERVING = [
   "browser-window-before-show", "domwindowclosed",
   "quit-application-granted", "browser-lastwindow-close-granted",
   "quit-application", "browser:purge-session-history",
-  "browser:purge-domain-data",
+  "browser:purge-domain-data", "cookie-changed",
   "idle-daily",
 ];
 
@@ -148,6 +148,8 @@ XPCOMUtils.defineLazyModuleGetter(this, "console",
   "resource://gre/modules/Console.jsm");
 XPCOMUtils.defineLazyModuleGetter(this, "RecentWindow",
   "resource:///modules/RecentWindow.jsm");
+XPCOMUtils.defineLazyModuleGetter(this, "ContextualIdentityService",
+  "resource:///modules/ContextualIdentityService.jsm");
 
 XPCOMUtils.defineLazyModuleGetter(this, "GlobalState",
   "resource:///modules/sessionstore/GlobalState.jsm");
@@ -243,7 +245,7 @@ this.SessionStore = {
   },
 
   setTabState: function(aTab, aState) {
-    SessionStoreInternal.setTabState(aTab, aState);
+    return SessionStoreInternal.setTabState(aTab, aState);
   },
 
   duplicateTab: function(aWindow, aTab, aDelta = 0) {
@@ -567,6 +569,7 @@ var SessionStoreInternal = {
 
     if (state) {
       try {
+        this._reserveSessionUserContextIds(state);
         // If we're doing a DEFERRED session, then we want to pull pinned tabs
         // out so they can be restored.
         if (ss.sessionType == Ci.nsISessionStartup.DEFER_SESSION) {
@@ -702,12 +705,36 @@ var SessionStoreInternal = {
       case "browser:purge-domain-data":
         this.onPurgeDomainData(aData);
         break;
+      case "cookie-changed":
+        if (aData == "deleted" || aData == "batch-deleted" || aData == "cleared") {
+          this.onSessionCookiesRemoved(aSubject, aData);
+        }
+        break;
       case "nsPref:changed": // catch pref changes
         this.onPrefChange(aData);
         break;
       case "idle-daily":
         this.onIdleDaily();
         break;
+    }
+  },
+
+  onSessionCookiesRemoved(subject, action) {
+    // These snapshots can outlive the tabs that originally supplied the
+    // cookies. Clear the saved copies as well as the live cookie store.
+    let windows = this._closedWindows.slice();
+    let roots = [LastSession.getState(), this._deferredInitialState];
+    for (let id of Object.keys(this._statesToRestore)) {
+      roots.push(this._statesToRestore[id]);
+    }
+    for (let root of roots) {
+      for (let state = root; state; state = state.lastSessionState) {
+        windows.push(...(state.windows || []), ...(state._closedWindows || []));
+      }
+    }
+    if (SessionCookies.removeFromWindows(windows, subject, action) &&
+        this._sessionInitialized) {
+      this.saveStateDelayed();
     }
   },
 
@@ -818,6 +845,9 @@ var SessionStoreInternal = {
         }
         break;
       case "SessionStore:restoreHistoryComplete":
+        if ("__SS_invalidUserContextId" in browser) {
+          break;
+        }
         // Notify the tabbrowser that the tab chrome has been restored.
         let tabData = TabState.collect(tab);
 
@@ -867,6 +897,7 @@ var SessionStoreInternal = {
         tab.dispatchEvent(event);
         break;
       case "SessionStore:restoreTabContentStarted":
+        delete browser.__SS_invalidUserContextId;
         if (browser.__SS_restoreState == TAB_STATE_NEEDS_RESTORE) {
           // If a load not initiated by sessionstore was started in a
           // previously pending tab. Mark the tab as no longer pending.
@@ -2175,11 +2206,30 @@ var SessionStoreInternal = {
       throw Components.Exception("Window is not tracked", Cr.NS_ERROR_INVALID_ARG);
     }
 
-    if (aTab.linkedBrowser.__SS_restoreState) {
+    let currentId = aTab.linkedBrowser.docShell.getOriginAttributes().userContextId;
+    let userContextId = TabState.getUserContextId(tabState) || 0;
+    if (currentId && currentId != userContextId) {
+      // Once set, XUL's usercontextid cannot be removed or changed.
+      let tabbrowser = window.gBrowser;
+      let replacement = tabbrowser.addTab("about:blank", {
+        skipAnimation: true,
+        userContextId,
+      });
+      if (tabState.pinned) {
+        tabbrowser.pinTab(replacement);
+      }
+      tabbrowser.moveTabTo(replacement, aTab._tPos);
+      if (aTab.selected) {
+        tabbrowser.selectedTab = replacement;
+      }
+      tabbrowser.removeTab(aTab, {skipPermitUnload: true});
+      aTab = replacement;
+    } else if (aTab.linkedBrowser.__SS_restoreState) {
       this._resetTabRestoringState(aTab);
     }
 
     this.restoreTab(aTab, tabState);
+    return aTab;
   },
 
   duplicateTab: function(aWindow, aTab, aDelta = 0, aRestoreImmediately = true) {
@@ -2189,8 +2239,13 @@ var SessionStoreInternal = {
     if (!aWindow.gBrowser) {
       throw Components.Exception("Invalid window object: no gBrowser", Cr.NS_ERROR_INVALID_ARG);
     }
+    if (PrivateBrowsingUtils.isWindowPrivate(aWindow) !=
+        PrivateBrowsingUtils.isWindowPrivate(aTab.ownerGlobal)) {
+      throw Components.Exception("Cannot duplicate between private and non-private windows",
+                                 Cr.NS_ERROR_INVALID_ARG);
+    }
 
-    let userContextId = parseInt(aTab.getAttribute("usercontextid"), 10) || 0;
+    let userContextId = aTab.linkedBrowser.docShell.getOriginAttributes().userContextId;
 
     // Create a new tab.
     let newTab = aTab == aWindow.gBrowser.selectedTab ?
@@ -2284,10 +2339,7 @@ var SessionStoreInternal = {
 
     // create a new tab
     let tabbrowser = aWindow.gBrowser;
-    let userContextId = 0;
-    if (state.attributes && state.attributes.usercontextid) {
-      userContextId = parseInt(state.attributes.usercontextid, 10) || 0;
-    }
+    let userContextId = TabState.getUserContextId(state) || 0;
     let tab = tabbrowser.selectedTab = tabbrowser.addTab(null, {userContextId});
 
     // restore tab content
@@ -3057,25 +3109,26 @@ var SessionStoreInternal = {
     // don't restore a single blank tab when we've had an external
     // URL passed in for loading at startup (cf. bug 357419)
     else if (firstWindow && !overwriteTabs && winData.tabs.length == 1 &&
+             TabState.getUserContextId(winData.tabs[0]) === 0 &&
              (!winData.tabs[0].entries || winData.tabs[0].entries.length == 0)) {
       winData.tabs = [];
     }
 
     var tabbrowser = aWindow.gBrowser;
-    var openTabCount = overwriteTabs ? tabbrowser.browsers.length : -1;
+    let reusableTabs = overwriteTabs ? Array.slice(tabbrowser.tabs) : [];
+    let openTabCount = reusableTabs.length;
     var newTabCount = winData.tabs.length;
     var tabs = [];
     var tabsToRemove = [];
 
     if (overwriteTabs && openTabCount > 0) {
-      let hasUserContext = winData.tabs.some(tabData => {
-        if (!tabData.attributes || !tabData.attributes.usercontextid) {
-          return false;
-        }
-        return (parseInt(tabData.attributes.usercontextid, 10) || 0) != 0;
+      let needsNewBrowsers = winData.tabs.slice(0, openTabCount).some((tabData, index) => {
+        let browser = reusableTabs[index].linkedBrowser;
+        return TabState.getUserContextId(tabData) !==
+               browser.docShell.getOriginAttributes().userContextId;
       });
-      if (hasUserContext) {
-        tabsToRemove = Array.slice(tabbrowser.tabs);
+      if (needsNewBrowsers) {
+        tabsToRemove = reusableTabs;
         openTabCount = 0;
       }
     }
@@ -3107,12 +3160,9 @@ var SessionStoreInternal = {
 
     for (var t = 0; t < newTabCount; t++) {
       let tabData = winData.tabs[t];
-      let userContextId = 0;
-      if (tabData.attributes && tabData.attributes.usercontextid) {
-        userContextId = parseInt(tabData.attributes.usercontextid, 10) || 0;
-      }
+      let userContextId = TabState.getUserContextId(tabData) || 0;
       let tab = t < openTabCount ?
-                tabbrowser.tabs[t] :
+                reusableTabs[t] :
                 tabbrowser.addTab("about:blank", {
                   skipAnimation: true,
                   forceNotRemote: true,
@@ -3173,7 +3223,7 @@ var SessionStoreInternal = {
 
     // when overwriting tabs, remove all superflous ones
     if (overwriteTabs && newTabCount < openTabCount) {
-      Array.slice(tabbrowser.tabs, newTabCount, openTabCount)
+      reusableTabs.slice(newTabCount)
            .forEach(tabbrowser.removeTab, tabbrowser);
     }
 
@@ -3273,6 +3323,8 @@ var SessionStoreInternal = {
       return;
     }
 
+    this._reserveSessionUserContextIds(root);
+
     // Restore closed windows if any.
     if (root._closedWindows) {
       this._closedWindows = root._closedWindows;
@@ -3312,6 +3364,22 @@ var SessionStoreInternal = {
     if (aState.browserConsole) {
       HUDService.restoreBrowserConsoleSession();
     }
+  },
+
+  _reserveSessionUserContextIds(root) {
+    let lastId = 0;
+    for (let state = root; state; state = state.lastSessionState) {
+      let windows = (state.windows || []).concat(state._closedWindows || []);
+      for (let win of windows) {
+        for (let tab of win.tabs || []) {
+          lastId = Math.max(lastId, TabState.getUserContextId(tab) || 0);
+        }
+        for (let tab of win._closedTabs || []) {
+          lastId = Math.max(lastId, TabState.getUserContextId(tab.state) || 0);
+        }
+      }
+    }
+    ContextualIdentityService.reserveUserContextId(lastId);
   },
 
   /**
@@ -3381,11 +3449,22 @@ var SessionStoreInternal = {
     let forceOnDemand = options.forceOnDemand;
     let reloadInFreshProcess = options.reloadInFreshProcess;
 
+    let userContextId = TabState.getUserContextId(tabData);
+    let invalidUserContext = userContextId === null;
+    tabbrowser.setBrowserUserContextId(browser, userContextId || 0);
+    if (invalidUserContext) {
+      // Keep the saved state for subsequent saves and Undo Close Tab, but
+      // do not open its history in a different browsing context.
+      browser.__SS_invalidUserContextId = tabData.attributes.usercontextid;
+    } else {
+      delete browser.__SS_invalidUserContextId;
+    }
+
     let willRestoreImmediately = restoreImmediately ||
                                  tabbrowser.selectedBrowser == browser ||
                                  loadArguments;
 
-    if (!willRestoreImmediately && !forceOnDemand) {
+    if (!invalidUserContext && !willRestoreImmediately && !forceOnDemand) {
       TabRestoreQueue.add(tab);
     }
 
@@ -3433,21 +3512,9 @@ var SessionStoreInternal = {
       tab.updateLastAccessed(tabData.lastAccessed);
     }
 
-    if ("attributes" in tabData) {
+    if (tabData.attributes) {
       // Ensure that we persist tab attributes restored from previous sessions.
       Object.keys(tabData.attributes).forEach(a => TabAttributes.persist(a));
-    }
-
-    let userContextId = 0;
-    if (tabData.attributes && tabData.attributes.usercontextid) {
-      userContextId = parseInt(tabData.attributes.usercontextid, 10) || 0;
-    }
-    if (userContextId) {
-      tab.setAttribute("usercontextid", userContextId);
-      browser.setAttribute("usercontextid", userContextId);
-    } else {
-      tab.removeAttribute("usercontextid");
-      browser.removeAttribute("usercontextid");
     }
 
     if (!tabData.entries) {
@@ -3503,13 +3570,23 @@ var SessionStoreInternal = {
       userTypedClear: tabData.userTypedClear || 0
     });
 
-    browser.messageManager.sendAsyncMessage("SessionStore:restoreHistory",
-                                            {tabData: tabData, epoch: epoch, loadArguments});
-
     // Restore tab attributes.
-    if ("attributes" in tabData) {
+    if (tabData.attributes) {
       TabAttributes.set(tab, tabData.attributes);
     }
+
+    if (invalidUserContext) {
+      // Initialize the content-side epoch and watch for an explicit navigation,
+      // without handing the saved pages or storage to the placeholder docshell.
+      browser.messageManager.sendAsyncMessage("SessionStore:restoreHistory", {
+        tabData: {entries: [], index: 1}, epoch,
+      });
+      this._setWindowStateReady(window);
+      return;
+    }
+
+    browser.messageManager.sendAsyncMessage("SessionStore:restoreHistory",
+                                            {tabData: tabData, epoch: epoch, loadArguments});
 
     // This could cause us to ignore MAX_CONCURRENT_TAB_RESTORES a bit, but
     // it ensures each window will have its selected tab loaded.
@@ -3534,7 +3611,8 @@ var SessionStoreInternal = {
    *        true if we want to reload into a fresh process
    */
   restoreTabContent: function (aTab, aLoadArguments = null, aReloadInFreshProcess = false) {
-    if (aTab.hasAttribute("customizemode") && !aLoadArguments) {
+    if ("__SS_invalidUserContextId" in aTab.linkedBrowser ||
+        (aTab.hasAttribute("customizemode") && !aLoadArguments)) {
       return;
     }
 
@@ -4069,9 +4147,11 @@ var SessionStoreInternal = {
    * @returns boolean
    */
   _shouldSaveTabState: function(aTabState) {
-    // If the tab has only a transient about: history entry, no other
-    // session history, and no userTypedValue, then we don't actually want to
-    // store this tab's data.
+    // A container is meaningful tab state even when there is no page to save.
+    if (TabState.getUserContextId(aTabState) !== 0) {
+      return true;
+    }
+    // Skip an otherwise uninteresting default tab with no session history.
     return aTabState.entries.length &&
            !(aTabState.entries.length == 1 &&
                 (aTabState.entries[0].url == "about:blank" ||
@@ -4191,15 +4271,15 @@ var SessionStoreInternal = {
     // Get the hosts for history entries in aTargetWinState
     let cookieHosts = SessionCookies.getHostsForWindow(aTargetWinState);
 
-    // By creating a regex we reduce overhead and there is only one loop pass
-    // through either array (cookieHosts and aWinState.cookies).
-    let hosts = Object.keys(cookieHosts).join("|").replace(/\./g, "\\.");
-    // If we don't actually have any hosts, then we don't want to do anything.
-    if (!hosts.length)
-      return;
-    let cookieRegex = new RegExp(".*(" + hosts + ")");
     for (let cIndex = 0; cIndex < aWinState.cookies.length;) {
-      if (cookieRegex.test(aWinState.cookies[cIndex].host)) {
+      let cookie = aWinState.cookies[cIndex];
+      let userContextId = (cookie.originAttributes || {}).userContextId || 0;
+      let hosts = cookieHosts.get(userContextId);
+      let matches = hosts && (cookie.host.startsWith(".") ?
+        Object.keys(hosts).some(host => host == cookie.host.slice(1) ||
+                                        host.endsWith(cookie.host)) :
+        cookie.host in hosts);
+      if (matches) {
         aTargetWinState.cookies =
           aTargetWinState.cookies.concat(aWinState.cookies.splice(cIndex, 1));
         continue;

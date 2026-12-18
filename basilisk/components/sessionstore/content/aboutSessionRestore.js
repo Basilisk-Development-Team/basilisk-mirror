@@ -8,6 +8,8 @@ var {classes: Cc, interfaces: Ci, utils: Cu} = Components;
 
 Cu.import("resource://gre/modules/Services.jsm");
 Cu.import("resource://gre/modules/XPCOMUtils.jsm");
+Cu.import("resource:///modules/sessionstore/SessionCookies.jsm");
+Cu.import("resource:///modules/sessionstore/TabState.jsm");
 
 var gStateObject;
 var gTreeData;
@@ -264,12 +266,17 @@ function toggleRowChecked(aIx) {
 
 function restoreSingleTab(aIx, aShifted) {
   var tabbrowser = getBrowserWindow().gBrowser;
-  var newTab = tabbrowser.addTab();
   var item = gTreeData[aIx];
 
   var ss = Cc["@mozilla.org/browser/sessionstore;1"].getService(Ci.nsISessionStore);
-  var tabState = gStateObject.windows[item.parent.ix]
-                             .tabs[aIx - gTreeData.indexOf(item.parent) - 1];
+  let winState = gStateObject.windows[item.parent.ix];
+  let tabState = winState.tabs[aIx - gTreeData.indexOf(item.parent) - 1];
+  let userContextId = TabState.getUserContextId(tabState);
+  if (userContextId !== null && winState.cookies) {
+    SessionCookies.restore(winState.cookies.filter(cookie =>
+      ((cookie.originAttributes || {}).userContextId || 0) == userContextId));
+  }
+  let newTab = tabbrowser.addTab("about:blank", {userContextId: userContextId || 0});
   // ensure tab would be visible on the tabstrip.
   tabState.hidden = false;
   ss.setTabState(newTab, JSON.stringify(tabState));

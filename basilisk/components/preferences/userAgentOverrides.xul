@@ -1,0 +1,72 @@
+<?xml version="1.0"?>
+
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+
+<?xml-stylesheet href="chrome://global/skin/" type="text/css"?>
+<?xml-stylesheet href="chrome://browser/skin/preferences/preferences.css" type="text/css"?>
+
+<!DOCTYPE window SYSTEM "chrome://browser/locale/preferences/userAgentOverrides.dtd">
+
+<window id="UserAgentOverridesDialog" class="windowDialog"
+        xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        title="&userAgentOverrides.title;"
+        style="width: &userAgentOverrides.width;;"
+        onload="gUserAgentOverrides.init();"
+        onunload="gUserAgentOverrides.uninit();">
+
+  <script src="chrome://browser/content/preferences/userAgentOverrides.js"/>
+  <stringbundle id="bundlePreferences"
+                src="chrome://browser/locale/preferences/preferences.properties"/>
+
+  <keyset>
+    <key keycode="VK_ESCAPE" oncommand="window.close();"/>
+    <key key="&userAgentOverrides.closeKey;" modifiers="accel" oncommand="window.close();"/>
+  </keyset>
+
+  <vbox class="contentPane largeDialogContainer" flex="1">
+    <description>&userAgentOverrides.instructions;</description>
+    <separator class="thin"/>
+    <label control="overrideDomain" value="&overrideDomain.label;" accesskey="&overrideDomain.accesskey;"/>
+    <textbox id="overrideDomain" oninput="gUserAgentOverrides.updateButtons();"
+             onkeypress="gUserAgentOverrides.onEditorKeyPress(event);"/>
+    <label control="overrideUserAgent" value="&overrideUserAgent.label;" accesskey="&overrideUserAgent.accesskey;"/>
+    <textbox id="overrideUserAgent" oninput="gUserAgentOverrides.updateButtons();"
+             onkeypress="gUserAgentOverrides.onEditorKeyPress(event);"/>
+    <hbox pack="end">
+      <button id="newOverride" label="&newOverride.label;" accesskey="&newOverride.accesskey;"
+              oncommand="gUserAgentOverrides.newOverride();"/>
+      <button id="saveOverride" label="&saveOverride.label;" accesskey="&saveOverride.accesskey;"
+              oncommand="gUserAgentOverrides.saveOverride();"/>
+    </hbox>
+    <separator class="thin"/>
+    <tree id="overridesTree" flex="1" style="height: 14em;"
+          seltype="single" hidecolumnpicker="true"
+          onselect="gUserAgentOverrides.selectOverride();">
+      <treecols>
+        <treecol id="overrideDomainColumn" label="&overrideDomainColumn.label;" flex="2"/>
+        <splitter class="tree-splitter"/>
+        <treecol id="overrideUserAgentColumn" label="&overrideUserAgentColumn.label;" flex="4"/>
+        <splitter class="tree-splitter"/>
+        <treecol id="overrideSourceColumn" label="&overrideSourceColumn.label;" flex="2"/>
+      </treecols>
+      <treechildren id="overrideRows"/>
+    </tree>
+  </vbox>
+
+  <hbox class="actionButtons">
+    <button id="removeOverride" icon="remove"
+            label="&removeOverride.label;" accesskey="&removeOverride.accesskey;"
+            oncommand="gUserAgentOverrides.removeOverride();"/>
+    <button id="restoreOverride"
+            label="&restoreOverride.label;" accesskey="&restoreOverride.accesskey;"
+            oncommand="gUserAgentOverrides.removeOverride();"/>
+    <button id="removeAllOverrides" icon="clear"
+            label="&removeAllOverrides.label;" accesskey="&removeAllOverrides.accesskey;"
+            oncommand="gUserAgentOverrides.removeAllOverrides();"/>
+    <spacer flex="1"/>
+    <button icon="close" label="&closeOverrides.label;" accesskey="&closeOverrides.accesskey;"
+            oncommand="window.close();"/>
+  </hbox>
+</window>

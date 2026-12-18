@@ -18,9 +18,10 @@ const Cr = Components.results;
 // 'iconLoadingPrincipal' is same as 'image' that it should be handled by
 //                        using the gBrowser.getIcon()/setIcon() methods.
 // 'skipbackgroundnotify' is used internal by tabbrowser.xml.
+// 'usercontextid' is handled by SessionStore when initializing the browser.
 const ATTRIBUTES_TO_SKIP = new Set(["image", "muted", "pending",
                                     "iconLoadingPrincipal",
-                                    "skipbackgroundnotify"]);
+                                    "skipbackgroundnotify", "usercontextid"]);
 
 // A set of tab attributes to persist. We will read a given list of tab
 // attributes when collecting tab data and will re-set those attributes when

@@ -109,6 +109,7 @@ var SessionStorageInternal = {
    *        {"example.com": {"key": "value", "my_number": "123"}}
    */
   restore: function (aDocShell, aStorageData) {
+    let attrs = aDocShell.getOriginAttributes();
     for (let origin of Object.keys(aStorageData)) {
       let data = aStorageData[origin];
 
@@ -118,12 +119,16 @@ var SessionStorageInternal = {
         if ("createCodebasePrincipalFromOrigin" in Services.scriptSecurityManager) {
           principal = Services.scriptSecurityManager.createCodebasePrincipalFromOrigin(origin);
         } else {
-          let attrs = aDocShell.getOriginAttributes();
           let originURI = Services.io.newURI(origin, null, null);
           principal = Services.scriptSecurityManager.createCodebasePrincipal(originURI, attrs);
         }
       } catch (e) {
         console.error(e);
+        continue;
+      }
+      let principalAttrs = principal.originAttributes;
+      if (principalAttrs.userContextId != attrs.userContextId ||
+          principalAttrs.privateBrowsingId != attrs.privateBrowsingId) {
         continue;
       }
 

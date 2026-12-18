@@ -38,6 +38,20 @@ this.TabState = Object.freeze({
   copyFromCache(browser, tabData, options) {
     TabStateInternal.copyFromCache(browser, tabData, options);
   },
+
+  // Return null for an unusable saved ID. Zero is the default context.
+  getUserContextId(tabData) {
+    let attributes = tabData.attributes;
+    if (!attributes || !Object.prototype.hasOwnProperty.call(attributes, "usercontextid")) {
+      return 0;
+    }
+    let value = attributes.usercontextid;
+    if ((typeof value != "string" && typeof value != "number") ||
+        !/^(0|[1-9][0-9]*)$/.test(value) || Number(value) > 0x7fffffff) {
+      return null;
+    }
+    return Number(value);
+  },
 });
 
 var TabStateInternal = {
@@ -104,6 +118,14 @@ var TabStateInternal = {
 
     // Save tab attributes.
     tabData.attributes = TabAttributes.get(tab);
+    if ("__SS_invalidUserContextId" in browser) {
+      tabData.attributes.usercontextid = browser.__SS_invalidUserContextId;
+    } else {
+      let userContextId = browser.docShell.getOriginAttributes().userContextId;
+      if (userContextId) {
+        tabData.attributes.usercontextid = String(userContextId);
+      }
+    }
 
     if (tab.__SS_extdata) {
       tabData.extData = tab.__SS_extdata;
@@ -124,9 +146,10 @@ var TabStateInternal = {
       tabData.image = tabbrowser.getIcon(tab);
     }
 
-    // Store the serialized contentPrincipal of this tab to use for the icon.
+    // Store the principal that was used to load the icon.
     if (!("iconLoadingPrincipal" in tabData)) {
-      tabData.iconLoadingPrincipal = Utils.serializePrincipal(browser.contentPrincipal);
+      tabData.iconLoadingPrincipal =
+        Utils.serializePrincipal(browser.mIconLoadingPrincipal || browser.contentPrincipal);
     }
 
     // If there is a userTypedValue set, then either the user has typed something

@@ -10,6 +10,7 @@ const { classes: Cc, interfaces: Ci, utils: Cu, results: Cr } = Components;
 
 Cu.import("resource://gre/modules/Services.jsm");
 Cu.import("resource://gre/modules/XPCOMUtils.jsm");
+Cu.import("resource://gre/modules/FileUtils.jsm");
 
 XPCOMUtils.defineLazyModuleGetter(this, "JSONFile",
                                   "resource://gre/modules/JSONFile.jsm");
@@ -19,6 +20,8 @@ const CONTAINERS_VERSION = 1;
 
 const PREF_ENABLED = "privacy.userContext.enabled";
 const PREF_UI_ENABLED = "privacy.userContext.ui.enabled";
+const PREF_LAST_CONTEXT_ID = "privacy.userContext.lastUserContextId";
+const MAX_CONTEXT_ID = 0x7fffffff;
 
 const DEFAULT_IDENTITIES = [
   { userContextId: 1, nameKey: "userContextPersonal.label", icon: "fingerprint", color: "blue" },
@@ -83,7 +86,8 @@ function cloneIdentity(identity) {
 }
 
 var ContextualIdentityService = {
-  _store: null,
+  _data: null,
+  _file: null,
 
   get enabled() {
     return Services.prefs.getBoolPref(PREF_ENABLED, false);
@@ -119,7 +123,7 @@ var ContextualIdentityService = {
   },
 
   getPublicIdentities() {
-    let data = this._getStore().data;
+    let data = this._getData();
     return data.identities.map(cloneIdentity);
   },
 
@@ -127,7 +131,7 @@ var ContextualIdentityService = {
     if (!userContextId) {
       return null;
     }
-    let data = this._getStore().data;
+    let data = this._getData();
     for (let identity of data.identities) {
       if (identity.userContextId == userContextId) {
         return cloneIdentity(identity);
@@ -137,9 +141,11 @@ var ContextualIdentityService = {
   },
 
   createIdentity(name, icon, color) {
-    let data = this._getStore().data;
+    let data = this._getData();
     let userContextId = data.lastUserContextId + 1;
-    data.lastUserContextId = userContextId;
+    if (userContextId > MAX_CONTEXT_ID) {
+      throw new Error("No contextual identity IDs are available.");
+    }
 
     let identity = {
       userContextId,
@@ -147,18 +153,21 @@ var ContextualIdentityService = {
       icon: ICONS.includes(icon) ? icon : "circle",
       color: COLORS.includes(color) ? color : "blue",
     };
-    data.identities.push(identity);
-    this._save();
+    this._save(Object.assign({}, data, {
+      lastUserContextId: userContextId,
+      identities: data.identities.concat(identity),
+    }));
     this._notify(TOPIC_IDENTITY_ADDED, userContextId);
     return cloneIdentity(identity);
   },
 
   updateIdentity(userContextId, { name, icon, color }) {
-    let data = this._getStore().data;
-    let identity = data.identities.find(item => item.userContextId == userContextId);
-    if (!identity) {
+    let data = this._getData();
+    let index = data.identities.findIndex(item => item.userContextId == userContextId);
+    if (index == -1) {
       return null;
     }
+    let identity = Object.assign({}, data.identities[index]);
 
     if (typeof name == "string") {
       identity.name = name;
@@ -170,62 +179,122 @@ var ContextualIdentityService = {
       identity.color = color;
     }
 
-    this._save();
+    let identities = data.identities.slice();
+    identities[index] = identity;
+    this._save(Object.assign({}, data, { identities }));
     this._notify(TOPIC_IDENTITY_UPDATED, userContextId);
     return cloneIdentity(identity);
   },
 
   removeIdentity(userContextId) {
-    let data = this._getStore().data;
+    let data = this._getData();
     let index = data.identities.findIndex(item => item.userContextId == userContextId);
-    if (index == -1) {
+    if (index == -1 || this.hasOpenTabs(userContextId)) {
       return false;
     }
 
-    data.identities.splice(index, 1);
-    this._save();
+    let identities = data.identities.slice();
+    identities.splice(index, 1);
+    this._save(Object.assign({}, data, { identities }));
     this._notify(TOPIC_IDENTITY_REMOVED, userContextId);
     return true;
+  },
+
+  hasOpenTabs(userContextId) {
+    let windows = Services.wm.getEnumerator("navigator:browser");
+    while (windows.hasMoreElements()) {
+      let win = windows.getNext();
+      if (win.gBrowser && win.gBrowser.browsers) {
+        for (let browser of win.gBrowser.browsers) {
+          let docShell = browser.docShell;
+          let id = docShell ? docShell.getOriginAttributes().userContextId :
+            Number(browser.getAttribute("usercontextid"));
+          if (id == userContextId) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  },
+
+  reserveUserContextId(userContextId) {
+    if (userContextId === 0) {
+      return;
+    }
+    if (!Number.isInteger(userContextId) ||
+        userContextId < 0 || userContextId > MAX_CONTEXT_ID) {
+      throw new Error("Invalid contextual identity ID");
+    }
+    let data = this._getData();
+    if (userContextId > data.lastUserContextId) {
+      this._save(Object.assign({}, data, { lastUserContextId: userContextId }));
+    }
   },
 
   _notify(topic, userContextId) {
     Services.obs.notifyObservers(null, topic, String(userContextId));
   },
 
-  _save() {
-    this._getStore().saveSoon();
+  _save(data) {
+    // Definitions and the allocation counter must reach disk before an ID is
+    // exposed to a tab or a deleted definition is removed from the UI.
+    let converter = Cc["@mozilla.org/intl/scriptableunicodeconverter"]
+                      .createInstance(Ci.nsIScriptableUnicodeConverter);
+    converter.charset = "UTF-8";
+    let bytes = converter.ConvertFromUnicode(JSON.stringify(data)) + converter.Finish();
+    let stream = FileUtils.openSafeFileOutputStream(this._file);
+    try {
+      if (stream.write(bytes, bytes.length) != bytes.length) {
+        throw new Error("Incomplete write to containers.json");
+      }
+      stream.QueryInterface(Ci.nsISafeOutputStream).finish();
+    } catch (ex) {
+      stream.close();
+      throw ex;
+    }
+    this._data = data;
+    this._rememberLastId(data.lastUserContextId);
   },
 
-  _getStore() {
-    if (this._store) {
-      return this._store;
+  _rememberLastId(lastId) {
+    if (lastId > Services.prefs.getIntPref(PREF_LAST_CONTEXT_ID, 0)) {
+      Services.prefs.setIntPref(PREF_LAST_CONTEXT_ID, lastId);
+      Services.prefs.savePrefFile(null);
+    }
+  },
+
+  _getData() {
+    if (this._data) {
+      return this._data;
     }
 
     let file = Services.dirsvc.get("ProfD", Ci.nsIFile);
     file.append(CONTAINERS_FILE);
+    this._file = file;
+    let hadFile = file.exists();
 
-    this._store = new JSONFile({
+    let store = new JSONFile({
       path: file.path,
-      dataPostProcessor: data => this._dataPostProcessor(data),
+      dataPostProcessor: data => this._dataPostProcessor(data, hadFile),
     });
-    this._store.ensureDataReady();
-    return this._store;
+    store.ensureDataReady();
+    if (!hadFile && !Services.prefs.getIntPref(PREF_LAST_CONTEXT_ID, 0)) {
+      this._save(store.data);
+    } else {
+      this._data = store.data;
+      this._rememberLastId(this._data.lastUserContextId);
+    }
+    return this._data;
   },
 
-  _dataPostProcessor(data) {
+  _dataPostProcessor(data, hadFile) {
     if (!data || typeof data != "object") {
       data = {};
     }
 
-    if (!Array.isArray(data.identities)) {
-      data.identities = [];
-    }
-
-    if (typeof data.lastUserContextId != "number") {
-      data.lastUserContextId = 0;
-    }
-
-    if (!data.identities.length) {
+    let lastId = Services.prefs.getIntPref(PREF_LAST_CONTEXT_ID, 0);
+    if (!hadFile && !lastId) {
       data.identities = DEFAULT_IDENTITIES.map(identity => ({
         userContextId: identity.userContextId,
         name: getString(identity.nameKey),
@@ -235,12 +304,30 @@ var ContextualIdentityService = {
       data.lastUserContextId = data.identities[data.identities.length - 1].userContextId;
     }
 
-    let maxId = data.identities.reduce((max, identity) => {
-      return Math.max(max, identity.userContextId);
-    }, 0);
-    if (data.lastUserContextId < maxId) {
-      data.lastUserContextId = maxId;
+    if (!Array.isArray(data.identities)) {
+      data.identities = [];
     }
+    let ids = new Set();
+    data.identities = data.identities.filter(identity => {
+      if (!identity || !Number.isInteger(identity.userContextId) ||
+          identity.userContextId <= 0 || identity.userContextId > MAX_CONTEXT_ID ||
+          ids.has(identity.userContextId)) {
+        return false;
+      }
+      ids.add(identity.userContextId);
+      return true;
+    });
+
+    // An unreadable older profile may have used any ID. Without a saved
+    // allocation counter we cannot safely give its storage to a new container.
+    if (!Number.isInteger(data.lastUserContextId) ||
+        data.lastUserContextId < 4 || data.lastUserContextId > MAX_CONTEXT_ID) {
+      data.lastUserContextId = lastId || MAX_CONTEXT_ID;
+    }
+    for (let id of ids) {
+      lastId = Math.max(lastId, id);
+    }
+    data.lastUserContextId = Math.max(data.lastUserContextId, lastId);
 
     data.version = CONTAINERS_VERSION;
     return data;

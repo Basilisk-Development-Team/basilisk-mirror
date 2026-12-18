@@ -349,11 +349,21 @@ Sanitizer.prototype = {
 
         // ServiceWorkers
         let serviceWorkers = serviceWorkerManager.getAllRegistrations();
+        let unregistering = [];
         for (let i = 0; i < serviceWorkers.length; i++) {
           let sw = serviceWorkers.queryElementAt(i, Ci.nsIServiceWorkerRegistrationInfo);
-          let host = sw.principal.URI.host;
-          serviceWorkerManager.removeAndPropagate(host);
+          unregistering.push(new Promise(resolve => {
+            serviceWorkerManager.propagateUnregister(sw.principal, {
+              unregisterSucceeded: resolve,
+              unregisterFailed() {
+                Components.utils.reportError("Could not unregister a service worker while clearing site data.");
+                resolve();
+              },
+              QueryInterface: XPCOMUtils.generateQI([Ci.nsIServiceWorkerUnregisterCallback]),
+            }, sw.scope);
+          }));
         }
+        yield Promise.all(unregistering);
 
         // QuotaManager
         let promises = [];
@@ -371,7 +381,9 @@ Sanitizer.prototype = {
               let uri = principal.URI;
               if (uri.scheme == "http" || uri.scheme == "https" || uri.scheme == "file") {
                 promises.push(new Promise(r => {
-                  let req = quotaManagerService.clearStoragesForPrincipal(principal, null, true);
+                  // Usage already enumerates each origin, including its
+                  // attributes. Clear that exact principal's storage.
+                  let req = quotaManagerService.clearStoragesForPrincipal(principal);
                   req.callback = () => { r(); };
                 }));
               }

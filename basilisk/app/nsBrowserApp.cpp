@@ -75,7 +75,7 @@ static void Output(const char *fmt, ... )
     decltype(MessageBoxW)* messageBoxW =
       (decltype(MessageBoxW)*) GetProcAddress(user32, "MessageBoxW");
     if (messageBoxW) {
-      messageBoxW(nullptr, wide_msg, L"Basilisk", MB_OK
+      messageBoxW(nullptr, wide_msg, L"" MOZ_APP_DISPLAYNAME, MB_OK
                                                | MB_ICONERROR
                                                | MB_SETFOREGROUND);
     }
@@ -328,8 +328,6 @@ InitXPCOMGlue(const char *argv0, nsIFile **xreDirectory)
 
 int main(int argc, char* argv[], char* envp[])
 {
-  mozilla::TimeStamp start = mozilla::TimeStamp::Now();
-
 #ifdef HAS_DLL_BLOCKLIST
   DllBlocklist_Initialize();
 

@@ -243,8 +243,10 @@ function openLinkIn(url, where, params) {
   // Note that if |w| is null we might have no current browser (we'll open a new window).
   var aCurrentBrowser = params.currentBrowser || (w && w.gBrowser.selectedBrowser);
   if (aUserContextId === undefined && aCurrentBrowser) {
-    aUserContextId = parseInt(aCurrentBrowser.getAttribute("usercontextid"), 10) || 0;
+    aUserContextId = aIsPrivate ? 0 :
+      aCurrentBrowser.docShell.getOriginAttributes().userContextId;
   }
+  let targetPrivate = aIsPrivate || !!(w && PrivateBrowsingUtils.isWindowPrivate(w));
 
   if (where == "save") {
     // TODO(1073187): propagate referrerPolicy.
@@ -271,10 +273,9 @@ function openLinkIn(url, where, params) {
   // identical if they actually are the same object (See Bug: 1346759)
   function useOAForPrincipal(principal) {
     if (principal && principal.isCodebasePrincipal) {
-      let attrs = {
-        privateBrowsingId: aIsPrivate || (w && PrivateBrowsingUtils.isWindowPrivate(w)),
-        userContextId: aUserContextId || 0,
-      };
+      let attrs = principal.originAttributes;
+      attrs.privateBrowsingId = Number(targetPrivate);
+      attrs.userContextId = aUserContextId || 0;
       return Services.scriptSecurityManager.createCodebasePrincipal(principal.URI, attrs);
     }
     return principal;
@@ -327,9 +328,15 @@ function openLinkIn(url, where, params) {
     sa.appendElement(referrerPolicySupports, /* weak =*/ false);
     sa.appendElement(aPrincipal, /* weak =*/ false);
     sa.appendElement(aTriggeringPrincipal, /* weak =*/ false);
+    if (aUserContextId) {
+      let context = Cc["@mozilla.org/supports-PRUint32;1"]
+                      .createInstance(Ci.nsISupportsPRUint32);
+      context.data = aUserContextId;
+      sa.appendElement(context, /* weak =*/ false);
+    }
 
     let features = "chrome,dialog=no,all";
-    if (aIsPrivate) {
+    if (targetPrivate) {
       features += ",private";
     }
 

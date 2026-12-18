@@ -491,7 +491,11 @@
 #ifdef MENUBAR_CAN_AUTOHIDE
              toolbarname="&menubarCmd.label;"
              accesskey="&menubarCmd.accesskey;"
+#ifdef MOZ_WIDGET_GTK
+             autohide="false"
+#else
              autohide="true"
+#endif
 #endif
              context="toolbar-context-menu">
       <toolbaritem id="menubar-items" align="center">
@@ -844,22 +848,23 @@
                        onclick="BrowserGoHome(event);"
                        cui-areatype="toolbar"
                        aboutHomeOverrideTooltip="&abouthome.pageTitle;"/>
+        <toolbaritem id="PanelUI-button"
+                     class="chromeclass-toolbar-additional"
+                     title="&appmenu.tooltip;"
+                     removable="true"
+                     overflows="false">
+          <toolbarbutton id="PanelUI-menu-button"
+                         class="toolbarbutton-1 badged-button"
+                         consumeanchor="PanelUI-button"
+                         label="&brandShortName;"
+                         tooltiptext="&appmenu.tooltip;"/>
+        </toolbaritem>
       </hbox>
 
       <toolbarbutton id="nav-bar-overflow-button"
                      class="toolbarbutton-1 chromeclass-toolbar-additional overflow-button"
                      skipintoolbarset="true"
                      tooltiptext="&navbarOverflow.label;"/>
-
-      <toolbaritem id="PanelUI-button"
-                   class="chromeclass-toolbar-additional"
-                   removable="false">
-        <toolbarbutton id="PanelUI-menu-button"
-                       class="toolbarbutton-1 badged-button"
-                       consumeanchor="PanelUI-button"
-                       label="&brandShortName;"
-                       tooltiptext="&appmenu.tooltip;"/>
-      </toolbaritem>
 
       <hbox id="window-controls" hidden="true" pack="end" skipintoolbarset="true"
             ordinal="1000">
@@ -942,6 +947,17 @@
     </toolbar>
 
     <toolbarpalette id="BrowserToolbarPalette">
+      <toolbarbutton id="reload-button"
+                     class="toolbarbutton-1 chromeclass-toolbar-additional"
+                     label="&reloadCmd.label;"
+                     tooltiptext="&reloadButton.tooltip;"
+                     command="Browser:ReloadOrDuplicate"
+                     onclick="checkForMiddleClick(this, event);"/>
+      <toolbarbutton id="stop-button"
+                     class="toolbarbutton-1 chromeclass-toolbar-additional"
+                     label="&stopCmd.label;"
+                     tooltiptext="&stopButton.tooltip;"
+                     command="Browser:Stop"/>
 
 # Update primaryToolbarButtons in browser/themes/shared/browser.inc when adding
 # or removing default items with the toolbarbutton-1 class.

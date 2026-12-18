@@ -43,6 +43,7 @@ XPCOMUtils.defineLazyServiceGetter(this, "AlertsService", "@mozilla.org/alerts-s
   ["NewTabMessages", "resource:///modules/NewTabMessages.jsm"],
   ["NewTabUtils", "resource://gre/modules/NewTabUtils.jsm"],
   ["OS", "resource://gre/modules/osfile.jsm"],
+  ["OverbiteCompatibility", "resource:///modules/OverbiteCompatibility.jsm"],
   ["PageThumbs", "resource://gre/modules/PageThumbs.jsm"],
   ["PdfJs", "resource://pdf.js/PdfJs.jsm"],
   ["PermissionUI", "resource:///modules/PermissionUI.jsm"],
@@ -314,6 +315,10 @@ BrowserGlue.prototype = {
           Cu.reportError(ex);
         }
         break;
+      case "profile-do-change":
+        Services.obs.removeObserver(this, topic);
+        OverbiteCompatibility.init();
+        break;
       case "browser-search-engine-modified":
         // Ensure we cleanup the hiddenOneOffs pref when removing
         // an engine, and that newly added engines are visible.
@@ -365,6 +370,7 @@ BrowserGlue.prototype = {
     let os = Services.obs;
     os.addObserver(this, "notifications-open-settings", false);
     os.addObserver(this, "prefservice:after-app-defaults", false);
+    os.addObserver(this, "profile-do-change", false);
     os.addObserver(this, "final-ui-startup", false);
     os.addObserver(this, "browser-delayed-startup-finished", false);
     os.addObserver(this, "sessionstore-windows-restored", false);
@@ -819,6 +825,8 @@ BrowserGlue.prototype = {
 
   // the first browser window has finished initializing
   _onFirstWindowLoaded: function(aWindow) {
+    OverbiteCompatibility.showDisabledNotice(aWindow);
+
     // Initialize PdfJs when running in-process and remote. This only
     // happens once since PdfJs registers global hooks. If the PdfJs
     // extension is installed the init method below will be overridden
@@ -1044,13 +1052,14 @@ BrowserGlue.prototype = {
     if ((aCancelQuit instanceof Ci.nsISupportsPRBool) && aCancelQuit.data)
       return;
 
-    // There are several cases where we won't show a dialog here:
+    // There are several cases where we won't show the save-and-quit dialog here:
     // 1. There is only 1 tab open in 1 window
     // 2. The session will be restored at startup, indicated by
     //    browser.startup.page == 3 or browser.sessionstore.resume_session_once == true
     // 3. browser.warnOnQuit == false
-    // 4. The browser is currently in Private Browsing mode
-    // 5. The browser will be restarted.
+    // 4. The browser will be restarted.
+    // When browser.confirmOnQuit is enabled, an explicit quit still asks for
+    // confirmation with one tab, session restore, or the save-and-quit dialog disabled.
     //
     // Otherwise these are the conditions and the associated dialogs that will be shown:
     // 1. aQuitType == "lastwindow" or "quit" and browser.showQuitWarning == true
@@ -1081,10 +1090,6 @@ BrowserGlue.prototype = {
         pagecount += tabbrowser.browsers.length - tabbrowser._numPinnedTabs;
     }
 
-    this._saveSession = false;
-    if (pagecount < 2)
-      return;
-
     if (!aQuitType)
       aQuitType = "quit";
 
@@ -1092,16 +1097,45 @@ BrowserGlue.prototype = {
     // browser.showQuitWarning specifically covers quitting
     // browser.tabs.warnOnClose is the global "warn when closing multiple tabs" pref
 
+    this._saveSession = false;
+    let warnOnQuit = Services.prefs.getBoolPref("browser.warnOnQuit");
+    let showQuitWarning = Services.prefs.getBoolPref("browser.showQuitWarning");
     var sessionWillBeRestored = Services.prefs.getIntPref("browser.startup.page") == 3 ||
                                 Services.prefs.getBoolPref("browser.sessionstore.resume_session_once");
-    if (sessionWillBeRestored || !Services.prefs.getBoolPref("browser.warnOnQuit"))
+
+    // Use the existing save-and-quit dialog when it would be shown, so an
+    // explicit quit never produces two prompts.
+    if (aQuitType == "quit" && warnOnQuit &&
+        Services.prefs.getBoolPref("browser.confirmOnQuit") &&
+        (pagecount < 2 || sessionWillBeRestored || !showQuitWarning)) {
+      let prompt = Services.prompt;
+      let quitBundle = Services.strings.createBundle("chrome://browser/locale/quitDialog.properties");
+      let appName = gBrandBundle.GetStringFromName("brandShortName");
+      let title = quitBundle.formatStringFromName("quitDialogTitle", [appName], 1);
+      let message = quitBundle.formatStringFromName("confirmQuitMessage", [appName], 1);
+      let flags = prompt.BUTTON_TITLE_IS_STRING * prompt.BUTTON_POS_0 +
+                  prompt.BUTTON_TITLE_IS_STRING * prompt.BUTTON_POS_1 +
+                  prompt.BUTTON_POS_1_DEFAULT;
+      let choice = prompt.confirmEx(Services.wm.getMostRecentWindow("navigator:browser"),
+                                    title, message, flags,
+                                    quitBundle.GetStringFromName("quitTitle"),
+                                    quitBundle.GetStringFromName("cancelTitle"),
+                                    null, null, {});
+      if (choice != 0) {
+        aCancelQuit.QueryInterface(Ci.nsISupportsPRBool);
+        aCancelQuit.data = true;
+      }
+      return;
+    }
+
+    if (pagecount < 2 || sessionWillBeRestored || !warnOnQuit)
       return;
 
     let win = Services.wm.getMostRecentWindow("navigator:browser");
 
     // On last window close or quit && showQuitWarning, we want to show the
     // quit warning.
-    if (!Services.prefs.getBoolPref("browser.showQuitWarning")) {
+    if (!showQuitWarning) {
       if (aQuitType == "lastwindow") {
         // If aQuitType is "lastwindow" and we aren't showing the quit warning,
         // we should show the window closing warning instead. warnAboutClosing
@@ -1154,8 +1188,10 @@ BrowserGlue.prototype = {
 
     switch (choice) {
     case 2: // Quit
-      if (neverAsk.value)
+      if (neverAsk.value) {
         Services.prefs.setBoolPref("browser.showQuitWarning", false);
+        Services.prefs.setBoolPref("browser.confirmOnQuit", false);
+      }
       break;
     case 1: // Cancel
       aCancelQuit.QueryInterface(Ci.nsISupportsPRBool);
@@ -1166,6 +1202,7 @@ BrowserGlue.prototype = {
       if (neverAsk.value) {
         // always save state when shutting down
         Services.prefs.setIntPref("browser.startup.page", 3);
+        Services.prefs.setBoolPref("browser.confirmOnQuit", false);
       }
       break;
     }

@@ -3,6 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 browser.jar:
 %  content browser %content/browser/ contentaccessible=yes
+%  overlay about:addons chrome://browser/content/overbiteCompatibility.xul
 #ifdef XP_MACOSX
 %  overlay chrome://mozapps/content/downloads/downloads.xul chrome://browser/content/downloadManagerOverlay.xul
 %  overlay chrome://mozapps/content/update/updates.xul chrome://browser/content/softwareUpdateOverlay.xul
@@ -15,6 +16,25 @@ browser.jar:
 *       content/browser/aboutDialog.xul               (content/aboutDialog.xul)
 *       content/browser/aboutDialog.js                (content/aboutDialog.js)
         content/browser/aboutDialog.css               (content/aboutDialog.css)
+        content/browser/overbiteCompatibility.js       (content/overbiteCompatibility.js)
+        content/browser/overbiteCompatibility.xul      (content/overbiteCompatibility.xul)
+        content/browser/gopher/gopher.css              (content/gopher/gopher.css)
+        content/browser/gopher/icn.png                 (content/gopher/icn.png)
+        content/browser/gopher/icn0.png                (content/gopher/icn0.png)
+        content/browser/gopher/icn1.png                (content/gopher/icn1.png)
+        content/browser/gopher/icn2.png                (content/gopher/icn2.png)
+        content/browser/gopher/icn3.png                (content/gopher/icn3.png)
+        content/browser/gopher/icn4.png                (content/gopher/icn4.png)
+        content/browser/gopher/icn7.png                (content/gopher/icn7.png)
+        content/browser/gopher/icn8.png                (content/gopher/icn8.png)
+        content/browser/gopher/icn9.png                (content/gopher/icn9.png)
+        content/browser/gopher/icnI.png                (content/gopher/icnI.png)
+        content/browser/gopher/icnh.png                (content/gopher/icnh.png)
+        content/browser/gopher/icnhURL.png             (content/gopher/icnhURL.png)
+        content/browser/gopher/icns.png                (content/gopher/icns.png)
+        content/browser/gopher/root.png                (content/gopher/root.png)
+        content/browser/gopher/previews.js             (content/gopher/previews.js)
+        content/browser/gopher/up.png                  (content/gopher/up.png)
 *       content/browser/abouthome/aboutHome.xhtml     (content/abouthome/aboutHome.xhtml)
         content/browser/abouthome/aboutHome.js        (content/abouthome/aboutHome.js)
 *       content/browser/abouthome/aboutHome.css       (content/abouthome/aboutHome.css)

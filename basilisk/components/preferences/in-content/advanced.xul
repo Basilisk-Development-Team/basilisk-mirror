@@ -51,6 +51,9 @@
               type="int"/>
 
   <!-- Network tab -->
+  <preference id="network.gopher.enabled"
+              name="network.gopher.enabled"
+              type="bool"/>
   <preference id="network.dns.prefetch"
               name="network.dns.disablePrefetch"
               type="bool"
@@ -210,6 +213,11 @@
         </hbox>
       </groupbox>
 
+      <checkbox id="enableGopher"
+                label="&enableGopher.label;"
+                accesskey="&enableGopher.accesskey;"
+                preference="network.gopher.enabled"/>
+
       <!-- DNS settings -->
       <groupbox id="DNSGroup">
         <caption><label>&DNS.label;</label></caption>
@@ -217,6 +225,16 @@
                   label="&enableDNSPrefetch.label;"
                   accesskey="&enableDNSPrefetch.accesskey;"
                   preference="network.dns.prefetch"/>
+      </groupbox>
+
+      <groupbox id="userAgentGroup">
+        <caption><label>&userAgentGroup.label;</label></caption>
+        <hbox align="center">
+          <description flex="1" control="userAgentOverridesButton">&userAgentOverrides.description;</description>
+          <button id="userAgentOverridesButton"
+                  label="&userAgentOverrides.label;"
+                  accesskey="&userAgentOverrides.accesskey;"/>
+        </hbox>
       </groupbox>
     </tabpanel>
 

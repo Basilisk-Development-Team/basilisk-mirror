@@ -316,6 +316,8 @@ const gXPInstallObserver = {
       }
       break; }
     case "addon-install-failed": {
+      const {OverbiteCompatibility} =
+        Cu.import("resource:///modules/OverbiteCompatibility.jsm", {});
       // TODO This isn't terribly ideal for the multiple failure case
       for (let install of installInfo.installs) {
         let host;
@@ -337,6 +339,9 @@ const gXPInstallObserver = {
         } else if (install.addon.blocklistState == Ci.nsIBlocklistService.STATE_BLOCKED) {
           error += "Blocklisted";
           args = [install.name];
+        } else if (install.addon.id === OverbiteCompatibility.ID) {
+          error = "overbiteFF.installIncompatible";
+          args = [brandShortName];
         } else {
           error += "Incompatible";
           args = [brandShortName, Services.appinfo.version, install.name];

@@ -43,10 +43,17 @@
 <!ENTITY connectionDesc.label            "Configure how &brandShortName; connects to the Internet">
 <!ENTITY connectionSettings.label        "Settings…">
 <!ENTITY connectionSettings.accesskey    "e">
+<!ENTITY enableGopher.label              "Enable Gopher protocol">
+<!ENTITY enableGopher.accesskey          "G">
 
 <!ENTITY DNS.label                       "DNS">
 <!ENTITY enableDNSPrefetch.label         "Prefetch DNS lookups">
 <!ENTITY enableDNSPrefetch.accesskey     "P">
+
+<!ENTITY userAgentGroup.label            "User Agent">
+<!ENTITY userAgentOverrides.description  "Choose the user agent that &brandShortName; reports to specific sites">
+<!ENTITY userAgentOverrides.label        "Manage Overrides…">
+<!ENTITY userAgentOverrides.accesskey    "M">
 
 <!ENTITY cacheTab.label                  "Cache">
 

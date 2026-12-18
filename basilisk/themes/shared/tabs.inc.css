@@ -439,6 +439,70 @@
   background-size: @tabCurveWidth@ 100%, calc(100% - (2 * @tabCurveWidth@)) 100%, @tabCurveWidth@ 100%;
 }
 
+/* Keep the existing tab layers and indicators. Only the stock skin's
+ * curved shoulders and hover images are replaced in rectangular mode. */
+:root[rectangulartabs] .tab-background-start,
+:root[rectangulartabs] .tab-background-end {
+  display: none;
+}
+
+/* Curved tabs overlap their neighbors. Rectangles fit inside each tab. */
+:root[rectangulartabs] .tab-background {
+  margin-inline-start: 0;
+  margin-inline-end: 0;
+}
+
+:root[rectangulartabs] .tab-background-middle {
+  margin: 0;
+  border-left: 0;
+  border-right: 0;
+}
+
+:root[rectangulartabs] .tab-background-middle[selected=true] {
+  border-left: 1px solid rgba(0, 0, 0, .2);
+  border-right: 1px solid rgba(0, 0, 0, .2);
+}
+
+:root[rectangulartabs] .tabbrowser-tab:hover > .tab-stack > .tab-background:not([selected=true]) {
+  background-image: url(chrome://browser/skin/tabbrowser/tab-background-middle.png);
+  background-position: center bottom;
+  background-size: 100% 100%;
+}
+
+/* Paint the visible footprint of the inline New Tab button. Its box still
+ * overlaps the adjacent tabs to preserve the stock layout and hit area. */
+:root[rectangulartabs] #TabsToolbar {
+  --new-tab-hover-fill: rgba(0, 0, 0, .10);
+  --new-tab-active-fill: rgba(0, 0, 0, .19);
+}
+
+:root[rectangulartabs] #TabsToolbar[brighttext] {
+  --new-tab-hover-fill: rgba(255, 255, 255, .16);
+  --new-tab-active-fill: rgba(255, 255, 255, .28);
+}
+
+:root[rectangulartabs] #TabsToolbar > #new-tab-button {
+  border-radius: 0;
+}
+
+:root[rectangulartabs] .tabs-newtab-button:hover,
+:root[rectangulartabs] #TabsToolbar > #new-tab-button:hover {
+  /* The macOS toolbar button hover rule also uses !important. */
+  background-image: linear-gradient(var(--new-tab-hover-fill),
+                                    var(--new-tab-hover-fill)) !important;
+}
+
+:root[rectangulartabs] .tabs-newtab-button:hover:active,
+:root[rectangulartabs] #TabsToolbar > #new-tab-button:hover:active {
+  background-image: linear-gradient(var(--new-tab-active-fill),
+                                    var(--new-tab-active-fill)) !important;
+}
+
+:root[rectangulartabs] .tabs-newtab-button:hover {
+  background-position: center bottom;
+  background-size: calc(100% - @tabCurveWidth@) 100%;
+}
+
 /* Tab pointer-events */
 .tabbrowser-tab {
   pointer-events: none;

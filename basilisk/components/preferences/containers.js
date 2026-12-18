@@ -260,7 +260,7 @@ var gContainers = {
     }
 
     let userContextId = item._identity.userContextId;
-    if (this._containerHasOpenTabs(userContextId)) {
+    if (ContextualIdentityService.hasOpenTabs(userContextId)) {
       let title = this._bundle.getString("containers.remove.title");
       let message = this._bundle.getString("containers.remove.message");
       Services.prompt.alert(window, title, message);
@@ -269,22 +269,5 @@ var gContainers = {
 
     ContextualIdentityService.removeIdentity(userContextId);
     this._reloadContainers();
-  },
-
-  _containerHasOpenTabs(userContextId) {
-    let enumerator = Services.wm.getEnumerator("navigator:browser");
-    while (enumerator.hasMoreElements()) {
-      let win = enumerator.getNext();
-      if (!win.gBrowser) {
-        continue;
-      }
-      for (let tab of win.gBrowser.tabs) {
-        let tabContext = parseInt(tab.getAttribute("usercontextid"), 10) || 0;
-        if (tabContext == userContextId) {
-          return true;
-        }
-      }
-    }
-    return false;
   },
 };

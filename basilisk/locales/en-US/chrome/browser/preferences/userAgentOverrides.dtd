@@ -1,0 +1,27 @@
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at http://mozilla.org/MPL/2.0/. -->
+
+<!ENTITY userAgentOverrides.title        "Site-Specific User Agent Overrides">
+<!ENTITY userAgentOverrides.width        "48em">
+<!ENTITY userAgentOverrides.closeKey     "w">
+<!ENTITY userAgentOverrides.instructions "Enter a domain and user agent to add an override, or select an override to view or edit it.">
+<!ENTITY overrideDomain.label            "Domain:">
+<!ENTITY overrideDomain.accesskey        "D">
+<!ENTITY overrideUserAgent.label         "User agent:">
+<!ENTITY overrideUserAgent.accesskey     "U">
+<!ENTITY overrideDomainColumn.label      "Domain">
+<!ENTITY overrideUserAgentColumn.label   "User Agent">
+<!ENTITY overrideSourceColumn.label      "Source">
+<!ENTITY newOverride.label               "New Override">
+<!ENTITY newOverride.accesskey           "N">
+<!ENTITY saveOverride.label              "Save Override">
+<!ENTITY saveOverride.accesskey          "S">
+<!ENTITY removeOverride.label            "Remove">
+<!ENTITY removeOverride.accesskey        "R">
+<!ENTITY restoreOverride.label           "Restore Default">
+<!ENTITY restoreOverride.accesskey       "T">
+<!ENTITY removeAllOverrides.label        "Remove All Custom Overrides…">
+<!ENTITY removeAllOverrides.accesskey    "A">
+<!ENTITY closeOverrides.label            "Close">
+<!ENTITY closeOverrides.accesskey        "C">
