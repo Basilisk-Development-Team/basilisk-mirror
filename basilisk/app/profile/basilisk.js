@@ -40,6 +40,8 @@
 pref("browser.chromeURL","chrome://browser/content/");
 pref("browser.hiddenWindowChromeURL", "chrome://browser/content/hiddenWindow.xul");
 
+pref("layers.acceleration.enabled", true);
+
 #ifdef XP_LINUX
 // Prefer Skia for content rendering when available.
 pref("gfx.content.azure.backends", "skia,cairo");
