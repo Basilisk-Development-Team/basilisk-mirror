@@ -40,6 +40,11 @@
 pref("browser.chromeURL","chrome://browser/content/");
 pref("browser.hiddenWindowChromeURL", "chrome://browser/content/hiddenWindow.xul");
 
+#ifdef XP_LINUX
+// Prefer Skia for content rendering when available.
+pref("gfx.content.azure.backends", "skia,cairo");
+#endif
+
 // Enables some extra Extension System Logging (can reduce performance)
 pref("extensions.logging.enabled", false);
 
