@@ -20,3 +20,5 @@ EXTRA_COMPONENTS += [
 FINAL_TARGET_FILES += [
     'LICENSE.overbiteff',
 ]
+
+XPCSHELL_TESTS_MANIFESTS += ['tests/xpcshell.ini']

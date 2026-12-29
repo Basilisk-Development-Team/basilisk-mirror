@@ -698,7 +698,10 @@ NS_IMETHODIMP
 GopherProtocol::NewURI(const nsACString& aSpec, const char* aCharset,
                       nsIURI* aBase, nsIURI** aResult)
 {
-  if (HasControl(aSpec) || aSpec.FindChar('\\') >= 0 || !ValidEscapes(aSpec)) {
+  // Places parses keyword bookmark templates before substituting %s or %S.
+  // Validate percent escapes in OpenContentStream, when opening a request,
+  // so these templates can still be read, edited and removed.
+  if (HasControl(aSpec) || aSpec.FindChar('\\') >= 0) {
     return NS_ERROR_MALFORMED_URI;
   }
   if (StringBeginsWith(aSpec, NS_LITERAL_CSTRING("gopher:"),
