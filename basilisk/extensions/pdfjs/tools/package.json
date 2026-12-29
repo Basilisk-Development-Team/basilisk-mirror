@@ -1,0 +1,11 @@
+{
+  "name": "basilisk-pdfjs-import",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@babel/core": "7.28.5",
+    "@babel/preset-env": "7.28.5",
+    "postcss": "8.5.6",
+    "postcss-preset-env": "10.4.0"
+  }
+}

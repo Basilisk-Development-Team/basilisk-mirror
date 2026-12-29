@@ -593,6 +593,7 @@ class RangedChromeActions extends ChromeActions {
 
   initPassiveLoading() {
     var data;
+    const progressiveDone = !this.streamingEnabled || !!this.dataListener.isDataReady;
     if (!this.streamingEnabled) {
       this.originalRequest.cancel(Cr.NS_BINDING_ABORTED);
       this.originalRequest = null;
@@ -609,19 +610,39 @@ class RangedChromeActions extends ChromeActions {
           chunk: this.dataListener.readData(),
         }, PDF_VIEWER_ORIGIN);
       };
-      this.dataListener.oncomplete = () => {
-        this.dataListener = null;
-      };
     }
 
     this.domWindow.postMessage({
       pdfjsLoadAction: "supportsRangedLoading",
       rangeEnabled: this.rangeEnabled,
       streamingEnabled: this.streamingEnabled,
+      progressiveDone,
+      filename: this.contentDispositionFilename,
       pdfUrl: this.pdfUrl,
       length: this.contentLength,
       data,
     }, PDF_VIEWER_ORIGIN);
+
+    if (this.streamingEnabled) {
+      // Register after posting the transport setup: setting oncomplete can
+      // invoke the callback immediately for an already buffered response.
+      this.dataListener.oncomplete = (chunk, errorCode) => {
+        this.dataListener = null;
+        if (errorCode) {
+          this.domWindow.postMessage({ pdfjsLoadAction: "complete", errorCode },
+                                     PDF_VIEWER_ORIGIN);
+          return;
+        }
+        if (chunk && chunk.length) {
+          this.domWindow.postMessage({ pdfjsLoadAction: "progressiveRead", chunk },
+                                     PDF_VIEWER_ORIGIN);
+        }
+        if (!progressiveDone) {
+          this.domWindow.postMessage({ pdfjsLoadAction: "progressiveDone" },
+                                     PDF_VIEWER_ORIGIN);
+        }
+      };
+    }
 
     return true;
   }
@@ -691,6 +712,7 @@ class StandardChromeActions extends ChromeActions {
     this.dataListener.oncomplete = (data, errorCode) => {
       this.domWindow.postMessage({
         pdfjsLoadAction: "complete",
+        filename: this.contentDispositionFilename,
         data,
         errorCode,
       }, PDF_VIEWER_ORIGIN);

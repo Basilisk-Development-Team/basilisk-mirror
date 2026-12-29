@@ -1,7 +1,70 @@
-This is a port of the PDF.js viewer for Basilisk.
+PDF.js viewer for Basilisk
+=========================
 
-Current extension version is: 3.11.174
+Upstream version: 6.5.438 (stable tag v6.5.438, legacy distribution).
+Source, revision and release archive checksum: UPSTREAM.json.
 
-Taken from https://github.com/mozilla/pdf.js/releases/tag/v3.11.174 (legacy dist)
+The checked-in assets are ready for the normal Basilisk build. Node.js, npm
+and Python 3 are only needed when regenerating this port, not when building
+or running the browser. PdfJs.jsm and the stream-converter integration descend
+from Firefox 60.9.0 and remain Basilisk-specific.
 
-PdfJs.jsm ported from Firefox 60.9.0's version of PDF.js
+Regeneration
+------------
+
+  python3 basilisk/extensions/pdfjs/tools/update.py
+
+An existing release zip may be supplied with --archive. Its SHA-256 must match
+UPSTREAM.json. npm ci uses tools/package-lock.json. tools/import.mjs imports
+all release fonts, CMaps, Fluent locales, icons, ICC profiles and image codecs,
+then applies the explicit compatibility patches and pinned Babel/PostCSS
+transforms. Do not hand-edit the generated build/*.js, web/viewer.js,
+web/debugger.js, web/wasm/*fallback.js, CSS or viewer.html files. Edit the
+importer, tools/compat.js or tools/font-metrics.mjs, then regenerate instead.
+web/basiliskcom.js and the JSM integration files are maintained directly.
+
+Compatibility and security
+--------------------------
+
+* Classic scripts/workers replace ES modules, preserving a real parser worker
+  and the main-thread worker fallback. Private fields, newer regular-expression
+  syntax and CSS features are transformed for the UXP runtime.
+* The viewer retains Basilisk's native PDF loading, range requests, streaming,
+  downloads, integrated find, document-font preferences and zoom modifiers.
+* Canvas patterns use UXP's SVGMatrix interface. Main-thread canvas adapters
+  support signatures and image editing. Stamp pixels are transferred to the
+  worker and embedded losslessly, including transparency, without worker 2D
+  canvas support. Unicode annotation metrics are measured in the viewer and
+  used by the upstream worker appearance generator.
+* Compatibility adapters cover abortable event listeners, Blob readers, ARIA
+  reflection, selection APIs and fullscreen completion events.
+* PDF scripting and XFA remain disabled, including preference/debug overrides.
+  The QuickJS scripting engine and sandbox bundle are not shipped. XFA is also
+  disabled at the document API boundary. The upstream 6.5 renderer does not
+  generate/evaluate JavaScript for PDF font glyphs; the viewer CSP does not
+  permit unsafe-eval. These restrictions are intentional security policy.
+* Worker canvas rendering and WebGPU are disabled; the upstream main-thread
+  canvas renderer handles pages. Other feature defaults follow the upstream
+  generic viewer (including its disabled experimental/browser-only features).
+
+Runtime tests
+-------------
+
+Use a Basilisk build from this checkout and the v6.5.438 upstream source tree:
+
+  python3 basilisk/extensions/pdfjs/tests/run.py \
+    --binary obj-<platform>/dist/bin/basilisk \
+    --upstream /path/to/pdf.js-6.5.438
+
+The runner makes a temporary runtime/profile, serves upstream fixtures on
+loopback, and uses Xvfb when DISPLAY is unset. It does not touch a personal
+profile. The printed artifact directory contains browser.log and viewer.png.
+--filter selects tests by name for targeted iteration. A test failure,
+uncaught viewer error, incomplete run or browser failure produces a nonzero
+exit status. Tests and import tooling are outside content/ and are not shipped.
+
+Coverage includes native local/ranged/streamed loading and downloads, text/find,
+navigation, fullscreen, printing, localization, forms, annotation editing and
+saving, signatures, page extraction/insertion, encrypted-document opening, and
+font/image-codec fixtures. These are regression checks, not an exhaustive
+validation of every PDF or every upstream feature.

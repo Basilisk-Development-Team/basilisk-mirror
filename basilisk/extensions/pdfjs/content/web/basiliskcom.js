@@ -10,7 +10,7 @@
   }
 
   var pdfjsLib = window.pdfjsLib;
-  var BaseExternalServices = window.PDFViewerApplication.externalServices;
+  var BaseExternalServices = window.PDFViewerApplication.externalServices.constructor;
 
   var FirefoxCom = function FirefoxComClosure() {
     return {
@@ -35,6 +35,9 @@
         if (callback) {
           document.addEventListener("pdf.js.response", function listener(event) {
             var node = event.target;
+            if (node !== request) {
+              return;
+            }
             var response = event.detail.response;
             document.documentElement.removeChild(node);
             document.removeEventListener("pdf.js.response", listener);
@@ -56,8 +59,8 @@
   }();
 
   class FirefoxComDataRangeTransport extends pdfjsLib.PDFDataRangeTransport {
-    constructor(length, initialData, progressiveDone) {
-      super(length, initialData, progressiveDone);
+    constructor(length, initialData, progressiveDone, filename) {
+      super(length, initialData, progressiveDone, filename);
     }
 
     requestDataRange(begin, end) {
@@ -72,31 +75,24 @@
     }
   }
 
-  function getShadowedValue(name, value) {
-    if (typeof pdfjsLib.shadow === "function") {
-      return pdfjsLib.shadow(BaseExternalServices, name, value);
-    }
-    return value;
-  }
-
   class BasiliskExternalServices extends BaseExternalServices {
-    static updateFindControlState(data) {
+    updateFindControlState(data) {
       FirefoxCom.request("updateFindControlState", data);
     }
 
-    static updateFindMatchesCount(data) {
+    updateFindMatchesCount(data) {
       FirefoxCom.request("updateFindMatchesCount", data);
     }
 
-    static updateEditorStates(data) {
+    updateEditorStates(data) {
       // No-op: avoid throwing in DefaultExternalServices.
     }
 
-    static reportTelemetry(data) {
+    reportTelemetry(data) {
       // No-op for Basilisk.
     }
 
-    static initPassiveLoading(callbacks) {
+    initPassiveLoading(callbacks) {
       var pdfDataRangeTransport = null;
 
       window.addEventListener("message", function windowMessage(event) {
@@ -112,12 +108,14 @@
         switch (args.pdfjsLoadAction) {
           case "supportsRangedLoading":
             if (args.data && !args.rangeEnabled && !args.streamingEnabled) {
-              callbacks.onOpenWithData(args.data);
+              callbacks.onOpenWithData(args.data, args.filename);
               break;
             }
             pdfDataRangeTransport = new FirefoxComDataRangeTransport(
               args.length,
-              args.data
+              args.data,
+              args.progressiveDone,
+              args.filename
             );
             callbacks.onOpenWithTransport(args.pdfUrl, args.length, pdfDataRangeTransport);
             break;
@@ -127,14 +125,16 @@
             }
             break;
           case "rangeProgress":
-            if (pdfDataRangeTransport) {
-              pdfDataRangeTransport.onDataProgress(args.loaded);
-            }
+            // PDF.js 6 reports progress from received chunks itself.
             break;
           case "progressiveRead":
             if (pdfDataRangeTransport) {
               pdfDataRangeTransport.onDataProgressiveRead(args.chunk);
-              pdfDataRangeTransport.onDataProgress(args.loaded, args.total);
+            }
+            break;
+          case "progressiveDone":
+            if (pdfDataRangeTransport) {
+              pdfDataRangeTransport.onDataProgressiveDone();
             }
             break;
           case "progress":
@@ -145,7 +145,7 @@
               callbacks.onError(args.errorCode);
               break;
             }
-            callbacks.onOpenWithData(args.data);
+            callbacks.onOpenWithData(args.data, args.filename);
             break;
         }
       });
@@ -153,35 +153,37 @@
       FirefoxCom.requestSync("initPassiveLoading", null);
     }
 
-    static get supportsIntegratedFind() {
+    get supportsIntegratedFind() {
       var support = false;
       try {
-        support = FirefoxCom.requestSync("supportsIntegratedFind", null);
+        support = !!FirefoxCom.requestSync("supportsIntegratedFind", null);
       } catch (e) {}
-      return getShadowedValue("supportsIntegratedFind", support);
+      return support;
     }
 
-    static get supportsDocumentFonts() {
+    get supportsDocumentFonts() {
       var support = true;
       try {
-        support = FirefoxCom.requestSync("supportsDocumentFonts", null);
+        support = FirefoxCom.requestSync("supportsDocumentFonts", null) !== false;
       } catch (e) {}
-      return getShadowedValue("supportsDocumentFonts", support);
+      return support;
     }
 
-    static get supportedMouseWheelZoomModifierKeys() {
+    get supportedMouseWheelZoomModifierKeys() {
       var support = {
         ctrlKey: true,
         metaKey: true
       };
       try {
-        support = FirefoxCom.requestSync("supportedMouseWheelZoomModifierKeys", null);
+        support = FirefoxCom.requestSync("supportedMouseWheelZoomModifierKeys", null) || support;
       } catch (e) {}
-      return getShadowedValue("supportedMouseWheelZoomModifierKeys", support);
+      return support;
     }
   }
 
-  window.PDFViewerApplication.externalServices = BasiliskExternalServices;
+  Object.defineProperty(window.PDFViewerApplication, "externalServices", {
+    value: new BasiliskExternalServices(), configurable: true
+  });
 
   window.PDFViewerApplication.initPassiveLoading = function () {
     var self = this;
@@ -194,9 +196,13 @@
           range: transport
         });
       },
-      onOpenWithData: function (data) {
+      onOpenWithData: function (data, filename) {
+        self.setTitleUsingUrl(document.location.href);
         self.open({
-          data: data
+          data: data,
+          filename: filename,
+          url: document.location.href,
+          originalUrl: document.location.href
         });
       },
       onOpenWithURL: function (url, length, originalUrl) {
@@ -212,36 +218,15 @@
         self.open(args);
       },
       onError: function (err) {
-        self.l10n.get("loading_error").then(function (msg) {
-          self._documentError(msg, {
-            message: err && err.message ? err.message : err
-          });
+        self._documentError("pdfjs-loading-error", {
+          message: err && err.message ? err.message : err
         });
       },
       onProgress: function (loaded, total) {
-        self.progress(loaded / total);
+        self.progress(total > 0 ? Math.round(loaded / total * 100) : NaN);
       }
     });
   };
-
-  function wireSidebarButtons() {
-    var app = window.PDFViewerApplication;
-    if (!app || !app.pdfSidebar) {
-      return;
-    }
-    var buttonIds = ["viewThumbnail", "viewOutline", "viewAttachments", "viewLayers"];
-    for (var i = 0; i < buttonIds.length; i++) {
-      var button = document.getElementById(buttonIds[i]);
-      if (!button) {
-        continue;
-      }
-      button.addEventListener("click", function () {
-        if (!app.pdfSidebar.isOpen) {
-          app.pdfSidebar.open();
-        }
-      });
-    }
-  }
 
   function wireIntegratedFind() {
     var app = window.PDFViewerApplication;
@@ -309,10 +294,37 @@
     window.PDFViewerApplicationOptions.set("isEvalSupported", false);
     window.PDFViewerApplicationOptions.set("enableScripting", false);
     window.PDFViewerApplicationOptions.set("enableXfa", false);
+    var options = window.PDFViewerApplicationOptions;
+    options.set("isOffscreenCanvasSupported", false);
+    options.set("disableWorkerRendering", true);
+    options.set("enableWebGPU", false);
+    options.set("supportsIntegratedFind", this.externalServices.supportsIntegratedFind);
+    options.set("supportsDocumentFonts", this.externalServices.supportsDocumentFonts);
+    var zoomKeys = this.externalServices.supportedMouseWheelZoomModifierKeys;
+    options.set("supportsMouseWheelZoomCtrlKey", zoomKeys.ctrlKey);
+    options.set("supportsMouseWheelZoomMetaKey", zoomKeys.metaKey);
     await originalRun.call(this, config);
-    wireSidebarButtons();
     wireIntegratedFind();
-    if (!/(?:^|[?&])file=/.test(document.location.search)) {
+    if (this.downloadManager) {
+      this.downloadManager._getOpenDataUrl = function (blobUrl, filename, dest) {
+        return "resource://pdf.js/web/viewer.html?file=" +
+          encodeURIComponent(blobUrl + "#" + filename) +
+          (dest ? "#" + encodeURIComponent(dest) : "");
+      };
+    }
+    if (location.protocol !== "resource:" && this.downloadManager) {
+      this.downloadManager._triggerDownload = function (blobUrl, originalUrl, filename, isAttachment) {
+        FirefoxCom.request("download", {
+          blobUrl: blobUrl,
+          originalUrl: originalUrl || document.location.href,
+          filename: filename,
+          isAttachment: !!isAttachment
+        }, function () {
+          if (blobUrl) URL.revokeObjectURL(blobUrl);
+        });
+      };
+    }
+    if (location.protocol !== "resource:" || !/(?:^|[?&])file=/.test(document.location.search)) {
       this.initPassiveLoading();
     }
   };

@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/mozilla/pdf.js",
+  "tag": "v6.5.438",
+  "commit": "0a4153349dc473ba950fc17941c5ca7eda43c1de",
+  "distribution": "https://github.com/mozilla/pdf.js/releases/download/v6.5.438/pdfjs-6.5.438-legacy-dist.zip",
+  "sha256": "55138aa33b5f1f6f68809895338b947f395f344eb6381d424b2420d6daa6a844"
+}
